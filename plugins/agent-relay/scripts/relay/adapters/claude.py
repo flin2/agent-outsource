@@ -329,7 +329,13 @@ class ClaudeAdapter(Adapter):
             raise ValueError('Claude effort must be one of: {}'.format(', '.join(EFFORTS)))
         validated = dict(options)
         # validate runs again in the supervisor, so an assigned id must survive re-validation.
-        if not options.get('parent_job_id') and not options.get('assigned_session_id'):
+        if options.get('mode') == 'send':
+            raise ValueError(
+                'Claude Code has no command for messaging a running interactive session; '
+                'use resume --session for a closed Claude session'
+            )
+        if (not options.get('parent_job_id') and not options.get('external_session')
+                and not options.get('assigned_session_id')):
             validated['assigned_session_id'] = str(uuid.uuid4())
         return validated
 

@@ -6,6 +6,7 @@ import json
 import os
 
 from . import Adapter, Invocation, Outcome
+from . import SEND_SESSION_KEY, classify_send, is_send_job, send_invocation
 
 
 _RESUME_SESSION_KEY = '_codex_resume_session_id'
@@ -124,6 +125,8 @@ def _record_diagnostics(artifacts, scan):
         pass
 
 
+_NETWORK_OVERRIDE = 'sandbox_workspace_write.network_access=true'
+
 class CodexAdapter(Adapter):
     name = 'codex'
 
@@ -132,13 +135,21 @@ class CodexAdapter(Adapter):
             raise ValueError(
                 'OpenCode-only flags --route, --zen, and --go cannot be used with --backend codex'
             )
+        if options.get('network') and not options.get('write'):
+            raise ValueError(
+                '--network requires --write; the Codex read-only sandbox has no network access'
+            )
         return dict(options)
 
     def prepare(self, job, artifacts, resume_session_id=None):
-        self.validate(job.get('options') or {})
+        if is_send_job(job):
+            return send_invocation(job, artifacts)
+        options = self.validate(job.get('options') or {})
         response_path = artifacts['response']
         model = job.get('model')
         effort = job.get('effort')
+        service_tier = options.get('service_tier')
+        network = bool(options.get('network')) and bool(job.get('write'))
         sandbox = 'workspace-write' if job.get('write') else 'read-only'
         argv = ['codex', 'exec']
         cwd = job['cwd']
@@ -154,6 +165,10 @@ class CodexAdapter(Adapter):
                 argv.extend(('--model', model))
             if effort:
                 argv.extend(('-c', 'model_reasoning_effort={}'.format(_toml_string(effort))))
+            if service_tier is not None:
+                argv.extend(('-c', 'service_tier={}'.format(_toml_string(service_tier))))
+            if network:
+                argv.extend(('-c', _NETWORK_OVERRIDE))
             argv.extend((resume_session_id, '-'))
             artifacts[_RESUME_SESSION_KEY] = resume_session_id
         else:
@@ -166,10 +181,16 @@ class CodexAdapter(Adapter):
                 argv.extend(('--model', model))
             if effort:
                 argv.extend(('-c', 'model_reasoning_effort={}'.format(_toml_string(effort))))
+            if service_tier is not None:
+                argv.extend(('-c', 'service_tier={}'.format(_toml_string(service_tier))))
+            if network:
+                argv.extend(('-c', _NETWORK_OVERRIDE))
             argv.append('-')
         return Invocation(argv, cwd, {}, artifacts['task'])
 
     def observe_session(self, artifacts):
+        if artifacts.get(SEND_SESSION_KEY):
+            return artifacts[SEND_SESSION_KEY]
         scan = _scan_events(artifacts)
         session_ids = scan['session_ids']
         requested_session = artifacts.get(_RESUME_SESSION_KEY)
@@ -182,6 +203,8 @@ class CodexAdapter(Adapter):
         return session_ids[0] if session_ids else None
 
     def has_conflicting_session_identity(self, artifacts):
+        if artifacts.get(SEND_SESSION_KEY):
+            return False
         scan = _scan_events(artifacts)
         return (
             not artifacts.get(_RESUME_SESSION_KEY)
@@ -189,6 +212,8 @@ class CodexAdapter(Adapter):
         )
 
     def classify(self, exit_info, artifacts, attempt_result=None, attempt_history=None):
+        if artifacts.get(SEND_SESSION_KEY):
+            return classify_send(exit_info, artifacts, artifacts[SEND_SESSION_KEY])
         scan = _scan_events(artifacts)
         _record_diagnostics(artifacts, scan)
         session_ids = scan['session_ids']

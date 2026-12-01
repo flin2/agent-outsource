@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+## 0.3.0 — 2026-12-01
+
+- Codex `send` shows queue acceptance and turn pickup in `status`, prints a pickup check for detached sends, and reports the last observed message phase on cancellation or reply timeout. A conflicting launch identifies the job holding the session. `send --follow-up` queues a correction while the original send is running after queue acceptance. External Codex resume handoffs show the sandbox mode and `approval_policy: never`. Fixture tests cover these send behaviors and both resume sandbox modes. The live check on 2026-12-01 used Codex CLI 0.170.0 in the terminal and 0.172.0 for relay commands. The relay collected the open-session reply and recorded a pickup after terminal exit while the app server still held the thread. After unload, a new message stayed queued through cancellation. Headless resume picked it up and returned its reply.
+- Codex `run` and both forms of `resume` accept `--network` together with `--write`. The relay passes `-c sandbox_workspace_write.network_access=true`, so the worker's sandboxed commands can open network connections. The flag is refused without `--write` and for other backends, is recorded in the job's `options.network`, is shown in the handoff, and is never inherited by a resume. Live check on 2026-11-18 (Codex CLI 0.170.0, Linux): with the override a workspace-write worker reached a server over SSH, and a read-only worker did not.
+- Codex `run` and both forms of `resume` accept `--service-tier VALUE`, including `default` for Standard and `fast` for Fast, independently of the calling session. The request is stored in job options, shown in the handoff, and inherited by job-ID resumes unless overridden. Omitting it preserves existing Codex behavior; other backends and live-session `send` do not accept the option. Fixture tests cover argument forwarding, persistence, inheritance, overrides, and older jobs without the field.
+- `resume --session <id> --backend <backend>` continues a session that relay did not start, as one headless turn, for Codex, OpenCode, and Claude. The working directory defaults to the one the session recorded (Codex and Claude). The relay refuses a Codex session with an unfinished turn and a Claude session that a running Claude Code process has open, and refuses to resume a `send` job headlessly.
+- `send --session <id> --backend codex|opencode` delivers a message into a live session and records its reply as the job result. Codex uses `codex queue` and waits in the session rollout for the turn that took the message; OpenCode uses `opencode run --attach <url> --session <id>`. Claude is rejected because Claude Code has no command for messaging a running interactive session. New `/agent-relay:send` command and `relay-send` Codex skill.
+- The live check on 2026-11-14 used a Codex CLI session opened by hand in a terminal. `send` delivered the message, the terminal session answered, and the job recorded the reply. Fixture tests covered `resume --session` and OpenCode `send` at that point.
+
 ## 0.2.0 — 2026-10-20
 
 - Adds the Claude Code CLI backend: `relay-job.py run --backend claude` runs `claude -p` headless under the same detached job lifecycle, with the `relay-claude` launcher agent and the `scripts/claude-setup.sh` help-level readiness check.

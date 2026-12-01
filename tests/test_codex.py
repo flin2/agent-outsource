@@ -118,6 +118,10 @@ if config.get('model'):
     expected.extend(['--model', config['model']])
 if config.get('effort'):
     expected.extend(['-c', 'model_reasoning_effort=' + json.dumps(config['effort'])])
+if config.get('service_tier') is not None:
+    expected.extend(['-c', 'service_tier=' + json.dumps(config['service_tier'])])
+if config.get('network'):
+    expected.extend(['-c', 'sandbox_workspace_write.network_access=true'])
 if mode == 'resume':
     expected.extend([config['expected_session_id'], '-'])
 else:
@@ -247,6 +251,39 @@ raise SystemExit(int(config.get('exit_code', 0)))
 
 
 class CodexAdapterTests(unittest.TestCase):
+    def test_service_tier_is_a_quoted_config_override_on_fresh_and_resumed_jobs(self):
+        adapter = CodexAdapter()
+        for tier in ('default', 'fast', 'priority', 'flex', 'ultrafast', 'tier"with\\escapes'):
+            for session_id in (None, 'session-exact'):
+                with self.subTest(tier=tier, session_id=session_id):
+                    job = {'cwd': '/workspace', 'options': {'service_tier': tier}}
+                    invocation = adapter.prepare(
+                        job, {'task': '/task', 'response': '/response'}, session_id,
+                    )
+                    index = invocation.argv.index('service_tier=' + json.dumps(tier))
+                    self.assertEqual(invocation.argv[index - 1], '-c')
+                    expected_tail = [session_id, '-'] if session_id else ['-']
+                    self.assertEqual(invocation.argv[-len(expected_tail):], expected_tail)
+
+    def test_network_override_needs_write_on_fresh_and_resumed_jobs(self):
+        adapter = CodexAdapter()
+        override = 'sandbox_workspace_write.network_access=true'
+        for session_id in (None, 'session-exact'):
+            with self.subTest(session_id=session_id):
+                job = {'cwd': '/workspace', 'write': True, 'options': {'network': True, 'write': True}}
+                invocation = adapter.prepare(
+                    job, {'task': '/task', 'response': '/response'}, session_id,
+                )
+                index = invocation.argv.index(override)
+                self.assertEqual(invocation.argv[index - 1], '-c')
+                plain = adapter.prepare(
+                    {'cwd': '/workspace', 'write': True, 'options': {'write': True}},
+                    {'task': '/task', 'response': '/response'}, session_id,
+                )
+                self.assertNotIn(override, plain.argv)
+        with self.assertRaisesRegex(ValueError, 'requires --write'):
+            adapter.validate({'network': True, 'write': False})
+
     def test_registered_adapter_builds_exact_fresh_and_continuation_argv(self):
         adapter = get_adapter('codex')
         self.assertIsInstance(adapter, CodexAdapter)
@@ -451,10 +488,12 @@ class CodexLifecycleTests(unittest.TestCase):
         self.assert_inline_handoff(result, child['id'])
 
     def launch(self, case='success', *, session_id='thread-fixture', model=None,
-               effort=None, write=False, config_overrides=None, env=None):
+               effort=None, service_tier=None, write=False, network=False,
+               config_overrides=None, env=None):
         expected = {
             'session_id': session_id, 'write': bool(write),
             'model': model, 'effort': effort,
+            'service_tier': service_tier, 'network': bool(network),
         }
         expected.update(config_overrides or {})
         task = self.task(case, **expected)
@@ -463,8 +502,12 @@ class CodexLifecycleTests(unittest.TestCase):
             args.extend(('--model', model))
         if effort:
             args.extend(('--effort', effort))
+        if service_tier is not None:
+            args.extend(('--service-tier', service_tier))
         if write:
             args.append('--write')
+        if network:
+            args.append('--network')
         args.append('--stdin')
         result = self.run_cli(*args, input_text=task, env=env)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -473,7 +516,8 @@ class CodexLifecycleTests(unittest.TestCase):
         return job_id
 
     def resume(self, parent_id, *, case='success', session_id=None, model=None,
-               effort=None, write=False, config_overrides=None):
+               effort=None, service_tier=None, write=False, network=False,
+               config_overrides=None):
         parent = self.db.get_job(parent_id)
         expected = {
             'expected_cwd': parent['workspace'],
@@ -483,6 +527,9 @@ class CodexLifecycleTests(unittest.TestCase):
             'write': bool(write),
             'model': model if model is not None else parent.get('model'),
             'effort': effort if effort is not None else parent.get('effort'),
+            'service_tier': service_tier if service_tier is not None
+            else (parent.get('options') or {}).get('service_tier'),
+            'network': bool(network),
         }
         expected.update(config_overrides or {})
         task = json.dumps(dict({'case': case}, **expected))
@@ -491,8 +538,12 @@ class CodexLifecycleTests(unittest.TestCase):
             args.extend(('--model', model))
         if effort is not None:
             args.extend(('--effort', effort))
+        if service_tier is not None:
+            args.extend(('--service-tier', service_tier))
         if write:
             args.append('--write')
+        if network:
+            args.append('--network')
         args.append('--stdin')
         result = self.run_cli(*args, input_text=task)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -887,6 +938,85 @@ class CodexLifecycleTests(unittest.TestCase):
         self.pending.discard(job_id)
         attempts = self.db.attempts(job_id)
         self.assertTrue(attempts[-1]['cleanup_confirmed'])
+
+    def test_service_tier_persists_across_launch_resume_override_and_next_resume(self):
+        parent_id = self.launch(session_id='thread-tiers', service_tier='fast')
+        result, parent = self.wait(parent_id)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(parent['options']['service_tier'], 'fast')
+        self.assertIn('service_tier="fast"', self.capture(parent)['argv'])
+        previous_id = parent_id
+        for override, expected in ((None, 'fast'), ('default', 'default'), (None, 'default')):
+            with self.subTest(override=override, expected=expected):
+                child_id = self.resume(previous_id, service_tier=override)
+                result, child = self.wait(child_id)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(child['options']['service_tier'], expected)
+                self.assertIn('service_tier=' + json.dumps(expected), self.capture(child)['argv'])
+                status = self.run_cli('status', child_id, '--json')
+                self.assertEqual(status.returncode, 0, status.stderr)
+                self.assertEqual(json.loads(status.stdout)['options']['service_tier'], expected)
+                previous_id = child_id
+
+    def test_legacy_job_without_service_tier_can_resume_with_standard_override(self):
+        parent_id = self.launch(session_id='thread-legacy-tier')
+        result, parent = self.wait(parent_id)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        options = dict(parent['options'])
+        options.pop('service_tier')
+        with self.db.transaction() as connection:
+            self.db.update_job(connection, parent_id, options=options)
+        for override in (None, 'default'):
+            with self.subTest(override=override):
+                child_id = self.resume(parent_id, service_tier=override)
+                result, child = self.wait(child_id)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(child['options']['service_tier'], override)
+                tier_args = [arg for arg in self.capture(child)['argv'] if arg.startswith('service_tier=')]
+                self.assertEqual(tier_args, [] if override is None else ['service_tier="default"'])
+
+    def test_network_is_forwarded_with_write_and_not_inherited_by_resume(self):
+        override = 'sandbox_workspace_write.network_access=true'
+        parent_id = self.launch(session_id='thread-network', write=True, network=True)
+        _, parent = self.wait(parent_id)
+        self.assertTrue(parent['options']['network'])
+        self.assertIn(override, self.capture(parent)['argv'])
+        plain_id = self.resume(parent_id, write=True)
+        _, plain = self.wait(plain_id)
+        self.assertFalse(plain['options']['network'])
+        self.assertNotIn(override, self.capture(plain)['argv'])
+        again_id = self.resume(plain_id, write=True, network=True)
+        _, again = self.wait(again_id)
+        self.assertTrue(again['options']['network'])
+        self.assertIn(override, self.capture(again)['argv'])
+
+    def test_network_rejects_non_codex_backends_and_read_only_jobs_before_launch(self):
+        for args, message in (
+            (('run', '--backend', 'opencode', '--route', 'sub', '--write', '--network', 'task'),
+             'only with --backend codex'),
+            (('run', '--backend', 'claude', '--write', '--network', 'task'), 'only with --backend codex'),
+            (('run', '--backend', 'codex', '--network', 'task'), 'requires --write'),
+        ):
+            with self.subTest(args=args):
+                result = self.run_cli(*args)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(message, result.stderr)
+        self.assertEqual(self.db.list_jobs(), [])
+
+    def test_service_tier_rejects_non_codex_backends_and_empty_values_before_launch(self):
+        for backend, tier, message in (
+            ('opencode', 'default', 'only with --backend codex'),
+            ('claude', 'fast', 'only with --backend codex'),
+            ('codex', '', 'must not be empty'),
+            ('codex', '   ', 'must not be empty'),
+        ):
+            with self.subTest(backend=backend, tier=tier):
+                result = self.run_cli(
+                    'run', '--backend', backend, '--service-tier', tier, 'task',
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(message, result.stderr)
+        self.assertEqual(self.db.list_jobs(), [])
 
     def test_resume_uses_exact_session_inherited_model_effort_workspace_and_read_only_reset(self):
         parent_id = self.launch(

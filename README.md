@@ -6,7 +6,11 @@ OpenCode supports the subscription and direct API routes. Codex uses JSONL execu
 
 Claude jobs run `claude -p` under the same lifecycle. The route (`--route sub` or `--route api`) is optional: when it is omitted, the launcher picks one from the subscription login or `ANTHROPIC_API_KEY`, records it on the job, and fails before launch if neither is available. Claude jobs are read-only by default with `--safe-mode --restricted --strict-mcp-config`, Read, Grep, Glob, and a prefix-matched allow list of read-only Git commands; `--write` selects `acceptEdits`. Resume returns to read-only unless `--write` is restated.
 
+Sessions that relay did not start can be reached too: `resume --session <id> --backend <backend>` runs a headless turn in a closed Codex, OpenCode, or Claude session, and `send --session <id>` delivers a message into a Codex or OpenCode session that is open in a terminal and collects the reply. Claude Code has no command for messaging a running interactive session, so `send` does not support Claude.
+
 See the [plugin guide](plugins/agent-relay/README.md) for host command names, examples, setup, collection, and backend details.
+
+Codex workers can select their own speed with `--service-tier default` for Standard or `--service-tier fast` for Fast, independently of the calling session. The option works on `run` and both forms of `resume`; a resumed relay job inherits its recorded tier unless overridden. Omitting the option on a new job leaves the worker's normal Codex configuration in effect. A Codex worker that edits can also be given network access with `--write --network`, for example to run a check on a server; the flag is per job and never inherited.
 
 ## State and commands
 

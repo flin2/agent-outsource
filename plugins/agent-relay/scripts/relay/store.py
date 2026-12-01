@@ -426,6 +426,17 @@ class Store:
         except sqlite3.Error as exc:
             raise self._storage_error(exc)
 
+    def session_claim_holder(self, conn, backend, session_id):
+        """Return the current claim holder without changing claim_session's bool API."""
+        try:
+            row = conn.execute(
+                'SELECT job_id FROM session_claims WHERE backend=? AND backend_session_id=?',
+                (backend, session_id),
+            ).fetchone()
+            return row['job_id'] if row else None
+        except sqlite3.Error as exc:
+            raise self._storage_error(exc)
+
     def release_claim(self, conn, job_id):
         try:
             conn.execute('DELETE FROM session_claims WHERE job_id=?', (job_id,))

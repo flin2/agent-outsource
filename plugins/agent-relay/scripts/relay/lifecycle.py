@@ -56,6 +56,19 @@ _CANCELLATION_UNSUPPORTED = (
 )
 
 
+class SessionClaimedError(ValueError):
+    """A launch could not claim a backend session already held by another job."""
+
+    def __init__(self, backend, session_id, holder_id):
+        self.backend = backend
+        self.session_id = session_id
+        self.holder_id = holder_id
+        holder = holder_id or '(unknown holder)'
+        super().__init__(
+            'backend session {} is already claimed by job {}'.format(session_id, holder),
+        )
+
+
 def _reap_detached_supervisors():
     global _DETACHED_SUPERVISORS
     remaining = []
@@ -315,14 +328,12 @@ def launch(root, fields, task_text, supervisor_command_builder=None):
         try:
             with db.transaction(conn):
                 db.insert_job(conn, job)
-                if job.get('backend_session_id') and not db.claim_session(
-                    conn, job_id, job['backend'], job['backend_session_id'],
+                session_id = job.get('backend_session_id')
+                if session_id and not db.claim_session(
+                    conn, job_id, job['backend'], session_id,
                 ):
-                    raise ValueError(
-                        'backend session {} is already claimed by another job'.format(
-                            job['backend_session_id'],
-                        )
-                    )
+                    holder_id = db.session_claim_holder(conn, job['backend'], session_id)
+                    raise SessionClaimedError(job['backend'], session_id, holder_id)
         finally:
             conn.close()
         _fault('after_insert')
@@ -1758,7 +1769,9 @@ def supervise(root, job_id, supervisor_lock_fd=None, guard_command_builder=None)
         session_id = job.get('backend_session_id')
         invocation_value = adapter.prepare(
             job, artifacts,
-            session_id if job.get('parent_job_id') else None,
+            session_id if (
+                job.get('parent_job_id') or (job.get('options') or {}).get('external_session')
+            ) else None,
         )
         invocation = {
             'argv': list(invocation_value.argv),

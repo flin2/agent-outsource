@@ -7,6 +7,7 @@ import re
 import tempfile
 
 from . import Adapter, ExitInfo, Invocation, Outcome
+from . import SEND_SESSION_KEY, classify_send, is_send_job, send_invocation
 
 
 SESSION_RE = re.compile(r'^\[relay-session\]\s+id=([^\s]+)')
@@ -27,6 +28,12 @@ class OpenCodeAdapter(Adapter):
     )
 
     def validate(self, options):
+        if options.get('mode') == 'send':
+            if options.get('route') or options.get('gateway'):
+                raise ValueError('send talks to a running OpenCode server; --route, --zen, and --go do not apply')
+            if not options.get('attach'):
+                raise ValueError('send --backend opencode requires --attach URL of the running OpenCode server')
+            return dict(options)
         route = options.get('route')
         if route not in ('sub', 'api'):
             raise ValueError('--route is required with --backend opencode')
@@ -73,9 +80,13 @@ class OpenCodeAdapter(Adapter):
         return Invocation([wrapper] + args, job['cwd'], overrides, None)
 
     def prepare(self, job, artifacts, resume_session_id=None):
+        if is_send_job(job):
+            return send_invocation(job, artifacts)
         return self._invocation(job, artifacts, resume_session_id)
 
     def observe_session(self, artifacts):
+        if artifacts.get(SEND_SESSION_KEY):
+            return artifacts[SEND_SESSION_KEY]
         session_path = artifacts.get('session_id')
         if session_path:
             try:
@@ -100,6 +111,8 @@ class OpenCodeAdapter(Adapter):
         return None
 
     def idle_timeout(self, job):
+        if is_send_job(job):
+            return None
         value = os.environ.get('OC_IDLE_TIMEOUT')
         if value is None:
             return self.DEFAULT_IDLE_TIMEOUT
@@ -110,6 +123,8 @@ class OpenCodeAdapter(Adapter):
         return timeout if timeout > 0 else self.DEFAULT_IDLE_TIMEOUT
 
     def next_attempt(self, job, artifacts, attempt_index, attempt_result):
+        if is_send_job(job):
+            return None
         retryable = attempt_result.get('stalled') or attempt_result.get('truncated')
         if not retryable or int(attempt_index) > self._max_resumes():
             return None
@@ -158,6 +173,8 @@ class OpenCodeAdapter(Adapter):
             return self.DEFAULT_MAX_RESUMES
 
     def classify(self, exit_info, artifacts, attempt_result=None, attempt_history=None):
+        if artifacts.get(SEND_SESSION_KEY):
+            return classify_send(exit_info, artifacts, artifacts[SEND_SESSION_KEY])
         session_id = self.observe_session(artifacts)
         attempt_result = attempt_result or {}
         if exit_info.spawn_error:

@@ -75,6 +75,7 @@ def main():
         'commands/status.md',
         'commands/result.md',
         'commands/resume.md',
+        'commands/send.md',
         'commands/cancel.md',
         'agents/relay-opencode-sub.md',
         'agents/relay-opencode-api.md',
@@ -98,7 +99,7 @@ def main():
             errors.append('missing lifecycle test file: ' + relative)
     for skill in (
         'setup', 'run', 'review', 'adversarial-review',
-        'status', 'result', 'resume', 'cancel',
+        'status', 'result', 'resume', 'send', 'cancel',
     ):
         if not (PLUGIN / 'codex-skills' / ('relay-' + skill) / 'SKILL.md').is_file():
             errors.append('missing Codex skill: relay-' + skill)
@@ -166,10 +167,12 @@ def main():
         PLUGIN / 'commands/review.md',
         PLUGIN / 'commands/adversarial-review.md',
         PLUGIN / 'commands/resume.md',
+        PLUGIN / 'commands/send.md',
         PLUGIN / 'commands/setup.md',
         PLUGIN / 'codex-skills/relay-run/SKILL.md',
         PLUGIN / 'codex-skills/relay-review/SKILL.md',
         PLUGIN / 'codex-skills/relay-resume/SKILL.md',
+        PLUGIN / 'codex-skills/relay-send/SKILL.md',
         PLUGIN / 'codex-skills/relay-setup/SKILL.md',
         PLUGIN / 'codex-skills/relay-result/SKILL.md',
         PLUGIN / 'skills/relay-runtime/SKILL.md',

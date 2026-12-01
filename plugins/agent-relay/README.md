@@ -37,6 +37,18 @@ Codex jobs use `codex exec --json` and are read-only by default. The relay passe
 
 Add `--write` only for an authorized edit. `--model` and `--effort` map to Codex model and reasoning-effort controls. Codex 0.163 JSONL contains no command-execution items, so the event stream alone does not expose sandbox enforcement; authorized rollout logs confirmed writes failed in fresh and resumed read-only jobs.
 
+Use `--service-tier default` to request Standard for a Codex worker while the calling session stays Fast:
+
+    python3 "<plugin-root>/scripts/relay-job.py" run --backend codex --service-tier default --dir /path/to/repo --stdin
+
+`--service-tier fast` requests Fast. Other nonempty values, such as `priority`, `flex`, or `ultrafast`, are forwarded to the installed Codex CLI; tier availability depends on Codex, the selected model, and the account. The relay passes the value as a quoted `-c service_tier="..."` override, stores it in the job's `options.service_tier`, and shows the requested tier in the handoff. Omitting the option on a new job leaves the worker's normal Codex configuration in effect. The option applies only to Codex `run` and `resume`; `send` uses the live session's tier.
+
+Add `--network` with `--write` when the worker itself must reach the network, for example to run a check on a server over SSH:
+
+    python3 "<plugin-root>/scripts/relay-job.py" run --backend codex --write --network --dir /path/to/repo --stdin
+
+The relay passes `-c sandbox_workspace_write.network_access=true`. Codex applies that setting only to its workspace-write sandbox, so the relay refuses `--network` without `--write`. With it, the worker can reach any host the machine can, with the user's credentials and open connections, so request it per job. A resume never inherits it.
+
 Claude jobs are read-only by default. The route is optional, so omit it to let the launcher choose and read the `(default)` marker in the handoff:
 
     python3 "<plugin-root>/scripts/relay-job.py" run --backend claude --dir /path/to/repo --stdin
@@ -49,13 +61,27 @@ Continue a recorded session by relay job ID and provide new task text:
 
     python3 "<plugin-root>/scripts/relay-job.py" --state-dir "<state-root>" resume <job-id> --stdin
 
-Resume inherits the parent's backend, route, workspace, model, and effort. Set a new model or effort explicitly when needed. Permission resets to the backend's read-only mode: Codex uses `sandbox_mode="read-only"`, OpenCode selects the `plan` agent, and Claude returns to its read-only flags. Claude resumes the exact recorded session with `--resume` from the recorded workspace; a parent whose stream reported a different session identity cannot be resumed. Restate `--write` only when the follow-up is authorized to edit. A session can have only one active managed writer in the shared state root.
+Resume inherits the parent's backend, route, workspace, model, effort, and requested Codex service tier. Set a new model, effort, or `--service-tier` explicitly when needed; `--service-tier default` switches a Fast worker to Standard, and subsequent resumes inherit that choice. Permission resets to the backend's read-only mode: Codex uses `sandbox_mode="read-only"`, OpenCode selects the `plan` agent, and Claude returns to its read-only flags. Claude resumes the exact recorded session with `--resume` from the recorded workspace; a parent whose stream reported a different session identity cannot be resumed. Restate `--write` only when the follow-up is authorized to edit. A session can have only one active managed writer in the shared state root.
+
+Sessions that relay did not start, such as one opened by hand in a terminal, take a session ID instead of a job ID:
+
+    python3 "<plugin-root>/scripts/relay-job.py" resume --session <session-id> --backend codex --stdin
+    python3 "<plugin-root>/scripts/relay-job.py" send --session <session-id> --backend codex --stdin
+
+- `resume --session` runs one headless turn in a closed session, for any backend, with the usual read-only defaults. The working directory defaults to the one Codex or Claude recorded for the session; OpenCode uses `--dir` or the current directory and needs `--route`. The relay refuses a Codex session with an unfinished turn and a Claude session that a running Claude Code process has open.
+  - For Codex, add `--service-tier default` or another requested tier to override the resumed session's tier. Omitting it leaves Codex's normal resume behavior in effect.
+- Use `send` for a session open in a terminal and `resume --session` for one known to be closed. `send` records the reply as the job result without a second writer. If the session line shows hours without activity, ask the person whether it is still open.
+  - Codex uses `codex queue --thread <id>`. The turn uses the live session's model and permissions. Codex can take a queued message as soon as a loaded thread is idle, even after the terminal exits. An unloaded thread can take the message once the app server loads it again. After an aborted turn, the message waited until the next completed turn (observed once). A successful `codex queue` means the queue accepted the message. Use the `Message:` line in `status` to report whether the queue has accepted it and whether a turn has taken it.
+  - For a detached Codex send, start the printed pickup check once at launch. If it exits 5 after 60 seconds, run the printed `status` command. Keep the regular waiter running. On a Claude host, start the regular printed `wait` command with its `--claude-waiter` option in a background Bash call. Start the pickup check in a second background Bash call using the printed command, which omits `--claude-waiter`.
+  - If the person reopens the session, leave the waiter running and check `status` for pickup. If the terminal is closed and headless work is wanted, check the `Message:` line in `status`. If the queue accepted the message and pickup is still unconfirmed, cancel the send and wait for cancellation to finish. If cancellation still reports unconfirmed pickup, use `resume --session` with a status question. The queued message can still arrive, so avoid resending it.
+  - Each session can have one open send job. `send --follow-up JOB` queues a correction for the next turn boundary while the original Codex send is running and the queue has accepted the original message. This includes messages a turn has already taken. It creates no new job and collects no reply. Use the live terminal to stop work already in progress. If the assignment depends on a decision, ask for the decision in its own message before sending the assignment. Set `--state-dir` to the original job's state root.
+  - OpenCode uses `opencode run --attach <url> --session <id>` against a server started with a known port (`--attach` is required). Claude Code has no command for messaging a running interactive session, so `send` rejects Claude.
 
 ## Host commands
 
-Claude commands are `/agent-relay:setup`, `/agent-relay:run`, `/agent-relay:review`, `/agent-relay:adversarial-review`, `/agent-relay:status`, `/agent-relay:result`, `/agent-relay:resume`, and `/agent-relay:cancel`. Claude launcher agents are `relay-opencode-sub`, `relay-opencode-api`, `relay-codex`, and `relay-claude`.
+Claude commands are `/agent-relay:setup`, `/agent-relay:run`, `/agent-relay:review`, `/agent-relay:adversarial-review`, `/agent-relay:status`, `/agent-relay:result`, `/agent-relay:resume`, `/agent-relay:send`, and `/agent-relay:cancel`. Claude launcher agents are `relay-opencode-sub`, `relay-opencode-api`, `relay-codex`, and `relay-claude`.
 
-Codex skills are `$agent-relay:relay-setup`, `$agent-relay:relay-run`, `$agent-relay:relay-review`, `$agent-relay:relay-adversarial-review`, `$agent-relay:relay-status`, `$agent-relay:relay-result`, `$agent-relay:relay-resume`, and `$agent-relay:relay-cancel`. Setup and new work require an explicit backend choice. OpenCode requires a route, Claude accepts an optional route, and Codex rejects route options.
+Codex skills are `$agent-relay:relay-setup`, `$agent-relay:relay-run`, `$agent-relay:relay-review`, `$agent-relay:relay-adversarial-review`, `$agent-relay:relay-status`, `$agent-relay:relay-result`, `$agent-relay:relay-resume`, `$agent-relay:relay-send`, and `$agent-relay:relay-cancel`. Setup and new work require an explicit backend choice. OpenCode requires a route, Claude accepts an optional route, and Codex rejects route options.
 
 ## State and collection
 
@@ -113,6 +139,8 @@ Live runs are billable.
   - Helpers defined in Git configuration files (for example `diff.external` or a textconv driver) can still run programs in read-only jobs, although inherited helper variables such as `GIT_EXTERNAL_DIFF` are removed.
 - Claude billing-route checks read the reported credential source and, when reported, the provider, which must be first-party.
   - Write jobs load the full user configuration, so a settings-supplied endpoint override (for example `ANTHROPIC_BASE_URL` in a settings `env` block) or managed settings is not detected. Read-only jobs ignore user settings files.
+- `resume --session` cannot tell that a Codex or OpenCode session is open but idle in a terminal; a headless turn there writes to the session alongside the terminal. Use `send` for open sessions.
+- A Codex `send` matches its turn by the message text, so two identical messages queued to one session at once can be attributed to each other. Cancelling a Codex `send` stops the relay wait. A queued message can still arrive. Avoid sending the same message again while it remains queued.
 
 ## License
 

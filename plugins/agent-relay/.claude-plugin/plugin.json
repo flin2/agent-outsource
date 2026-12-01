@@ -1,6 +1,6 @@
 {
   "name": "agent-relay",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Delegate bounded tasks from Claude Code through OpenCode, Codex CLI, or Claude Code CLI execution backends, using the shared durable job manager.",
   "author": {
     "name": "Feng Lin"
