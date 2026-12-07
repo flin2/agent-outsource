@@ -1,12 +1,13 @@
 # agent-relay
 
-A self-contained plugin for delegating bounded tasks from Claude Code or Codex through the OpenCode CLI, the Codex CLI, the Claude Code CLI, or the Antigravity CLI. All four backends use the same detached SQLite job lifecycle, and Claude commands, Claude launcher agents, and Codex skills can each select any of them.
+A self-contained plugin for delegating bounded tasks from Claude Code, Codex, Antigravity CLI, or OpenCode through the OpenCode CLI, the Codex CLI, the Claude Code CLI, or the Antigravity CLI. All four backends use the same detached SQLite job lifecycle, and each host can select any of them.
 
 Contents:
 
 - [Setup](#setup)
 - [Start a job](#start-a-job)
 - [Backends](#backends): [OpenCode](#opencode), [Codex](#codex), [Claude](#claude), [Antigravity](#antigravity)
+- [Hosts](#hosts)
 - [Continue a job](#continue-a-job)
 - [Sessions that relay did not start](#sessions-that-relay-did-not-start)
 - [Host commands](#host-commands)
@@ -17,7 +18,7 @@ Contents:
 
 ## Setup
 
-Install the plugin in Claude Code or Codex. In the commands below, `<plugin-root>` is the directory that holds this file.
+Install the plugin for your [host](#hosts). In the commands below, `<plugin-root>` is the directory that holds this file.
 
 Each backend has a readiness check, and none of them runs a task.
 
@@ -137,6 +138,18 @@ python3 "<plugin-root>/scripts/relay-job.py" run --backend antigravity --dir /pa
   - A soft denial ends the turn and fails the job with `permission_denied`. A hard denial blocks the tool call, is recorded in stderr, and allows the turn to continue.
 - **Write.** `--write` selects `--mode accept-edits` with the user's saved permission rules and full configuration.
 - **Task text.** It is limited to 100 KiB UTF-8 and visible in the process table.
+
+## Hosts
+
+| Host | Install | Completion notice | Manual collection |
+| --- | --- | --- | --- |
+| Claude Code | `claude plugin marketplace add flin2/agent-relay`, then `claude plugin install agent-relay@agent-relay` | Background waiter; the host resumes the conversation when it exits. | `/agent-relay:status`, then `/agent-relay:result <job-id>`, or the printed `wait` and `result` commands. |
+| Codex | `codex plugin marketplace add flin2/agent-relay`, then `codex plugin add agent-relay@agent-relay` | `codex queue` to the recorded thread. | `$agent-relay:relay-status`, then `$agent-relay:relay-result <job-id>`, or the printed commands. |
+| Antigravity CLI | `agy plugin install https://github.com/flin2/agent-relay/tree/main/plugins/agent-relay-antigravity` | Background waiter; the host resumes the conversation when it exits. | `relay-status`, then `relay-result`, or the printed commands. |
+| OpenCode | From a clone or installed copy, run `python3 "<plugin-root>/scripts/opencode-install.py" install`. | Background waiter; the host resumes the conversation when it exits. | `/relay-status`, then `/relay-result <job-id>`, or the printed commands. |
+
+- Antigravity skills are named `relay-<command>`. OpenCode commands are `/relay-<command>` in the TUI; headless `opencode run` does not expand them.
+- Rerun the OpenCode installer after every package update: plugin caches put the version in the package path. The installer also supports `check` and `uninstall`.
 
 ## Continue a job
 
@@ -263,7 +276,7 @@ The state root resolves in this order:
 
 | Command | What it does |
 | --- | --- |
-| `status` | Lists the current conversation's 20 most recent jobs. `--all` removes the conversation filter and the limit, and `--dir PATH` filters by canonical workspace. |
+| `status` | Lists the current conversation's 20 most recent jobs, or labels the listing as all conversations when no conversation ID is available. `--all` removes the conversation filter and the limit, and `--dir PATH` filters by canonical workspace. |
 | `status --json <job-id>` | Reports the recorded job, attempts, and notification state. |
 | `result <job-id>` | Prints the final response when available, else labeled partial stdout. `--stderr` prints diagnostics and `--events` prints lifecycle events. |
 | `wait <job-id>` | Blocks until the job reaches a terminal state, or until `--timeout SECONDS` expires, and reports the outcome in the exit code. |
@@ -288,7 +301,7 @@ The state root resolves in this order:
 Status records notification state as `sent`, `failed`, `uncertain`, or `pending`, separately from the execution outcome. Use the printed manual `wait`, `result`, and `cancel` commands when a notification is missing or unavailable.
 
 - **Codex host.** A job attempts one `codex queue` notification when an originating thread is recorded. `sent` means the CLI returned success; it does not by itself verify delivery. Receipt and automatic re-invocation were confirmed once for an idle thread.
-- **Claude host.** Background waiters record local registration and completion, while waiter delivery status remains uncertain. Per job, the relay cannot observe whether Claude re-invoked the originating conversation; re-invocation was verified once in a live check.
+- **Claude, Antigravity, and OpenCode hosts.** The host runs a local background waiter and resumes the originating conversation when it exits. The relay records registration and completion but cannot observe the resumption, so delivery remains `uncertain`. One live check verified Claude re-invocation. See [Host verification](#host-verification) for Antigravity and OpenCode waiters.
 
 ## Verification
 
@@ -297,6 +310,14 @@ Live runs are billable.
 ### CI
 
 CI passed on Ubuntu 22.04/Python 3.8, Ubuntu/Python 3.12, and macOS/Python 3.12. Bash syntax passed in the matrix, and ShellCheck passed on Linux.
+
+### Host verification
+
+On 2026-12-07, probes with `agy` 1.5.25 and OpenCode 2.4.5 showed that background commands resumed the originating conversation after about 30 seconds in Antigravity and 25 seconds in OpenCode. An OpenCode TUI `/relay-run` also resumed the session and recorded host `opencode` and the TUI session ID.
+
+- Antigravity host checks used only print mode (`agy -p`), with `gemini-4-hydrogen-low` and the free OpenCode Zen backend. The `/relay-run` waiter woke the conversation after an 18-second job, `/relay-resume` continued the same backend session, and `/relay-cancel` stopped a running job.
+- The OpenCode 2.4.5 TUI with free Zen model `big-pickle` ran `/relay-review` inline in about 54 seconds. Longer inline reviews depend on OpenCode's foreground shell limit, which remains unverified. `/relay-resume` woke the session via its waiter, and `/relay-cancel` stopped a running job. `--zen` reached the review job and `--go` reached a run, which failed because Go did not offer `big-pickle`. On one run the model waited in the foreground and the job completed.
+- Antigravity and OpenCode waiters resumed their conversations after short jobs and after one wait past five minutes on each host (Antigravity 5 min 36 s, OpenCode 5 min 42 s). Longer waits remain unverified.
 
 ### Codex and OpenCode live checks
 
@@ -382,6 +403,7 @@ What remains unverified for Antigravity is listed under [Known limitations](#kno
 
 ### Other
 
+- Interactive `agy` sessions are unverified.
 - Shell wrappers run one attempt when used directly. Retry handling belongs to the relay supervisor.
 - OpenCode's text wrapper does not produce a structured event stream, so its events artifact is empty.
 - From a sandboxed Codex session, `run` and `resume` need approval to run outside the sandbox, because the shared state root and backend network access lie outside it. A Claude job launched this way on 2026-10-20 completed read-only with its shell write denied, and the Codex queue notification arrived.

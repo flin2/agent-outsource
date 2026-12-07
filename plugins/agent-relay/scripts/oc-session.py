@@ -35,22 +35,6 @@ import sys
 import tempfile
 
 
-def _host():
-    # RELAY_JOB_HOST (claude|codex) names the launching host explicitly. Both hosts export their own
-    # variables into child shells, so a CLI started inside the other (e.g. Codex run from a Claude
-    # Code session) inherits a foreign session id and plugin-data dir; the Codex skills set
-    # RELAY_JOB_HOST=codex so those inherited Claude values are ignored. Unset: infer from the
-    # environment, Claude first.
-    host = os.environ.get('RELAY_JOB_HOST', '').strip().lower()
-    if host in ('claude', 'codex'):
-        return host
-    if os.environ.get('CLAUDE_CODE_SESSION_ID'):
-        return 'claude'
-    if os.environ.get('CODEX_THREAD_ID') or os.environ.get('CODEX_SESSION_ID'):
-        return 'codex'
-    return None
-
-
 def _resolve_state_root():
     explicit = os.environ.get('RELAY_JOB_STATE_DIR')
     if explicit:

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.0 — 2026-12-07
+
+- Add Antigravity and OpenCode as hosts, with host and conversation detection and a background waiter that lets the host resume the originating conversation. The relay records waiter completion, and `status` labels listings without a conversation ID as all conversations.
+- Add the Antigravity package with ten skills and its own relay scripts. Skills resolve the package path from their location without templating.
+- Add OpenCode TUI commands and an installer with `install`, `check`, and `uninstall`. Headless `opencode run` does not expand commands.
+- Host live checks on 2026-12-07 verified run, resume, and cancel on both hosts. Antigravity and OpenCode waiters resumed their conversations after short jobs and after one wait past five minutes on each host. Longer waits remain unverified.
+  - Antigravity used `agy` 1.5.25 in print mode (`agy -p`) with `gemini-4-hydrogen-low` and the free OpenCode Zen backend. Waiters woke the conversation after an 18-second job and after a 5 min 36 s wait. Strict package validation passed, and a scratch install listed all ten skills.
+  - The OpenCode 2.4.5 TUI used free Zen model `big-pickle`. `/relay-run` recorded the host and TUI session, and the longer waiter ran 5 min 42 s. Inline `/relay-review` took about 54 seconds. Longer inline reviews depend on OpenCode's unverified foreground shell limit. `--zen` and `--go` reached their jobs, and the Go job failed because it did not offer `big-pickle`. One run completed while the model waited in the foreground.
+- Generate host files from `host-src/` with `tools/generate-host-files.py`. Add `RELAY_JOB_HOST` to the Claude and Codex `send --follow-up` examples.
+
 ## 0.4.1 — 2026-12-07
 
 - The OpenCode backend works with OpenCode 2, whose `opencode run` no longer accepts `--dir`, `--variant`, `--attach`, or `--dangerously-skip-permissions`. The wrapper reads the installed CLI's `run --help` and keeps the older flags where they are still listed. On OpenCode 2 it runs `opencode` in the job's directory, passes effort as `provider/model#variant` (so `--effort` needs `--model`), and maps `OC_SKIP_PERMISSIONS=1` to `--auto`. `send` connects with `--server`. Model shortcuts resolve against the full `opencode models` listing. The completion reason and model are read through `opencode session export` when OpenCode's old message table is absent. `--zen` or `--go` without `--model` now refuses on OpenCode 2, because its `debug config` no longer reports a default model; pass `--model`.

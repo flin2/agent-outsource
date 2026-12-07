@@ -7,7 +7,6 @@ import datetime
 import fcntl
 import json
 import os
-import shlex
 import subprocess
 import sys
 import time
@@ -18,14 +17,10 @@ from .adapters import get_adapter, is_send_job
 from . import sessions as sessions_module
 
 
-SCRIPT_DIR = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 WAIT_CODES = {
     'done': 0, 'failed': 2, 'cancelled': 3, 'crashed': 4,
     'ownership_unresolved': 6,
 }
-CLAUDE_REINVOCATION_NOTE = (
-    'the relay cannot observe whether Claude re-invoked the originating conversation'
-)
 
 
 class _WaitArgumentParser(argparse.ArgumentParser):
@@ -98,16 +93,7 @@ def _read_task(args):
 
 
 def _collection_command(state_root, job_id, operation, host=None):
-    if operation not in ('wait', 'result', 'cancel', 'status'):
-        raise ValueError('unsupported collection operation: {}'.format(operation))
-    entrypoint = os.path.realpath(os.path.join(SCRIPT_DIR, 'relay-job.py'))
-    command = 'python3 {} --state-dir {} {} {}'.format(
-        shlex.quote(entrypoint), shlex.quote(os.path.realpath(state_root)),
-        operation, shlex.quote(job_id),
-    )
-    if operation == 'wait' and host == 'claude':
-        command += ' --claude-waiter'
-    return command
+    return lifecycle.collection_command(state_root, job_id, operation, host=host)
 
 
 def _emit_handoff(job_id, job, state_root, inline=False):
@@ -147,7 +133,28 @@ def _emit_handoff(job_id, job, state_root, inline=False):
             '[agent-relay] Claude: start the wait command as a BACKGROUND Bash call '
             '(run_in_background, no timeout) from this conversation. The waiter records '
             'local completion; {}. If that waiter is absent after a session restart, '
-            'use the manual commands above.\n'.format(CLAUDE_REINVOCATION_NOTE)
+            'use the manual commands above.\n'.format(
+                lifecycle.host_waiter_config('claude')['reinvocation_note'],
+            )
+        )
+    elif job.get('host') == 'antigravity':
+        sys.stderr.write(
+            '[agent-relay] Antigravity: start the printed wait command with run_command and '
+            'a short WaitMsBeforeAsync (for example 500) so it runs in the background. '
+            'Antigravity resumes the conversation when it exits. The waiter records local '
+            'completion; {}. If that waiter is absent after a session restart, use the '
+            'manual commands above.\n'.format(
+                lifecycle.host_waiter_config('antigravity')['reinvocation_note'],
+            )
+        )
+    elif job.get('host') == 'opencode':
+        sys.stderr.write(
+            '[agent-relay] OpenCode: start the printed wait command with the shell tool '
+            'using background: true. OpenCode resumes the session when it exits. The waiter '
+            'records local completion; {}. If that waiter is absent after a session restart, '
+            'use the manual commands above.\n'.format(
+                lifecycle.host_waiter_config('opencode')['reinvocation_note'],
+            )
         )
     elif job.get('host') == 'codex':
         sys.stderr.write(
@@ -760,8 +767,10 @@ def _decorate_job(job, db=None):
         notification_states = []
         for item in decorated['notifications']:
             state = '{}={}'.format(item['transport'], item['state'])
-            if item['transport'] == 'claude-waiter':
-                state += ' ({})'.format(CLAUDE_REINVOCATION_NOTE)
+            waiter_config = next((config for config in lifecycle.HOST_WAITER_CONFIG.values()
+                                  if config['transport'] == item['transport']), None)
+            if waiter_config:
+                state += ' ({})'.format(waiter_config['reinvocation_note'])
             notification_states.append(state)
         decorated['notification_state'] = ', '.join(notification_states) or 'none (manual collection)'
     started = job.get('created_at')
@@ -814,7 +823,8 @@ def cmd_status(raw_args):
         json.dump(jobs, sys.stdout, sort_keys=True)
         sys.stdout.write('\n')
         return 0
-    _print_job_table(jobs, args.all)
+    _, _, conversation_key = _current_conversation()
+    _print_job_table(jobs, args.all, has_conversation=bool(conversation_key))
     return 0
 
 
@@ -837,12 +847,14 @@ def _print_job(job):
         if 'session_activity' in job:
             print('  Session:               {}'.format(_format_session_activity(job['session_activity'])))
     print('  Notification:          {}'.format(job.get('notification_state') or 'not shown'))
-    claude_waiter = (job.get('options') or {}).get('claude_waiter')
-    if claude_waiter:
-        print('  Claude waiter:         {} ({})'.format(
-            claude_waiter.get('state'), CLAUDE_REINVOCATION_NOTE,
-        ))
-        print('  Claude wait command:   {}'.format(claude_waiter.get('command')))
+    for host, waiter_config in lifecycle.HOST_WAITER_CONFIG.items():
+        waiter = (job.get('options') or {}).get(waiter_config['option_key'])
+        if waiter and (host == 'claude' or job.get('host') == host):
+            label = waiter_config['label']
+            print('  {:<22} {} ({})'.format(
+                label + ' waiter:', waiter.get('state'), waiter_config['reinvocation_note'],
+            ))
+            print('  {:<22} {}'.format(label + ' wait command:', waiter.get('command')))
     print('  Working directory:     {}'.format(job.get('cwd')))
     print('  Workspace:             {}'.format(job.get('workspace')))
     print('  Started:               {}'.format(job.get('created_at')))
@@ -862,7 +874,7 @@ def _print_job(job):
     print('  Output:                {}'.format(job.get('stdout_path')))
 
 
-def _print_job_table(jobs, show_all):
+def _print_job_table(jobs, show_all, has_conversation=True):
     if not jobs:
         print('No jobs found.')
         return
@@ -889,7 +901,10 @@ def _print_job_table(jobs, show_all):
             (job.get('label') or job.get('created_at') or '')[:40],
         ))
     if not show_all:
-        print('(current conversation jobs; pass --all for all conversations)')
+        if has_conversation:
+            print('(current conversation jobs; pass --all for all conversations)')
+        else:
+            print('(20 most recent jobs across all conversations; this host gave no conversation ID; pass --all for every job)')
 
 
 def cmd_list(raw_args):
@@ -998,34 +1013,44 @@ def cmd_wait(raw_args):
     parser.add_argument('--timeout', type=float)
     parser.add_argument('--interval', type=float, default=0.25)
     parser.add_argument('--claude-waiter', action='store_true', help=argparse.SUPPRESS)
+    parser.add_argument('--host-waiter', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args(raw_args)
     if args.timeout is not None and args.timeout < 0:
         raise ValueError('--timeout must be nonnegative')
     if args.interval <= 0:
         raise ValueError('--interval must be positive')
     db = store_module.Store(lifecycle._resolve_state_root())
-    if not args.claude_waiter:
+    if args.claude_waiter and args.host_waiter:
+        raise ValueError('--claude-waiter and --host-waiter cannot be used together')
+    waiter_flag = '--claude-waiter' if args.claude_waiter else (
+        '--host-waiter' if args.host_waiter else None
+    )
+    if waiter_flag is None:
         return _run_wait(args.job_id, db, inline=False, timeout=args.timeout, interval=args.interval)
     job = db.get_job(args.job_id)
     if not job:
         return _run_wait(args.job_id, db, inline=False, timeout=args.timeout, interval=args.interval)
-    if job.get('host') != 'claude':
-        raise ValueError('--claude-waiter is only valid for Claude host jobs')
-    command = _collection_command(db.root, args.job_id, 'wait', host='claude')
+    host = job.get('host')
+    waiter_config = lifecycle.host_waiter_config(host)
+    if not waiter_config or waiter_config['flag'] != waiter_flag:
+        if args.claude_waiter:
+            raise ValueError('--claude-waiter is only valid for Claude host jobs')
+        raise ValueError('--host-waiter is only valid for Antigravity and OpenCode host jobs')
+    command = _collection_command(db.root, args.job_id, 'wait', host=host)
     waiter_fd = lifecycle._lock_file(
-        lifecycle.artifact_paths(job)['claude_waiter_lock'], blocking=True,
+        lifecycle.artifact_paths(job)[waiter_config['lock_key']], blocking=True,
     )
     try:
-        _record_claude_waiter(db, args.job_id, 'registered', command=command)
+        _record_host_waiter(db, args.job_id, host, 'registered', command=command)
         try:
             exit_code = _run_wait(
                 args.job_id, db, inline=False, timeout=args.timeout, interval=args.interval,
             )
         except BaseException as exc:
-            _record_claude_waiter(db, args.job_id, 'uncertain', error=str(exc))
+            _record_host_waiter(db, args.job_id, host, 'uncertain', error=str(exc))
             raise
-        lifecycle._fault('claude_waiter_before_completion_record')
-        _record_claude_waiter(db, args.job_id, 'completed', exit_code=exit_code)
+        lifecycle._fault(waiter_config['fault_point'])
+        _record_host_waiter(db, args.job_id, host, 'completed', exit_code=exit_code)
         return exit_code
     finally:
         try:
@@ -1035,16 +1060,23 @@ def cmd_wait(raw_args):
             pass
 
 
-def _record_claude_waiter(db, job_id, state, command=None, exit_code=None, error=None):
+def _record_host_waiter(db, job_id, host, state, command=None, exit_code=None, error=None):
     now = store_module.now_utc()
+    waiter_config = lifecycle.host_waiter_config(host)
+    if not waiter_config:
+        raise ValueError('host waiter is not supported for {} jobs'.format(host or 'host-less'))
     with db.transaction() as conn:
         job = db.get_job(job_id, conn)
         if not job:
             raise ValueError('unknown job id: {}'.format(job_id))
-        if job.get('host') != 'claude':
-            raise ValueError('--claude-waiter is only valid for Claude host jobs')
+        if job.get('host') != host:
+            raise ValueError('{} is only valid for {} host jobs'.format(
+                waiter_config['flag'], waiter_config['label'],
+            ))
         options = dict(job.get('options') or {})
-        waiter = dict(options.get('claude_waiter') or {})
+        option_key = waiter_config['option_key']
+        transport = waiter_config['transport']
+        waiter = dict(options.get(option_key) or {})
         if state == 'registered':
             waiter.update({
                 'command': command,
@@ -1055,9 +1087,9 @@ def _record_claude_waiter(db, job_id, state, command=None, exit_code=None, error
                 'ended_at': None,
                 'error': None,
             })
-            db.insert_notification(conn, job_id, 'claude-waiter', 'pending')
+            db.insert_notification(conn, job_id, transport, 'pending')
             db.update_notification(
-                conn, job_id, 'claude-waiter', 'pending', last_error=None, attempts=0,
+                conn, job_id, transport, 'pending', last_error=None, attempts=0,
             )
         else:
             waiter.update({
@@ -1067,10 +1099,10 @@ def _record_claude_waiter(db, job_id, state, command=None, exit_code=None, error
                 'error': error,
             })
             db.update_notification(
-                conn, job_id, 'claude-waiter', 'uncertain',
-                last_error=error or CLAUDE_REINVOCATION_NOTE, attempts=1,
+                conn, job_id, transport, 'uncertain',
+                last_error=error or waiter_config['reinvocation_note'], attempts=1,
             )
-        options['claude_waiter'] = waiter
+        options[option_key] = waiter
         db.update_job(conn, job_id, options=options)
 
 
@@ -1182,6 +1214,10 @@ Usage:
 
 Global options:
     --state-dir PATH              absolute state root; overrides RELAY_JOB_STATE_DIR
+
+Host identity:
+    RELAY_JOB_HOST may be claude, codex, antigravity, or opencode. When unset, host
+    identity falls back to the host-specific conversation environment variables.
 
 Use send for a session open in a terminal. resume --session runs one headless turn in
 a session known to be closed that relay did not start. If the session activity line shows

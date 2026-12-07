@@ -11,11 +11,6 @@ from . import SEND_SESSION_KEY, classify_send, is_send_job, send_invocation
 
 
 SESSION_RE = re.compile(r'^\[relay-session\]\s+id=([^\s]+)')
-HOST_CONTEXT_KEYS = (
-    'CLAUDE_CODE_SESSION_ID', 'CLAUDE_PLUGIN_DATA', 'PLUGIN_DATA',
-    'CODEX_THREAD_ID', 'CODEX_SESSION_ID', 'RELAY_JOB_HOST',
-    'RELAY_JOB_STATE_DIR', 'RELAY_JOB_CONVERSATION_ID',
-)
 
 
 class OpenCodeAdapter(Adapter):

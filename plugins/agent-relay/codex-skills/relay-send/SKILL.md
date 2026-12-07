@@ -28,7 +28,7 @@ Each session can have one open send job. `send --follow-up JOB` queues a correct
 For a correction, use the original job ID, its state root, and the correction text in the follow-up command.
 
 ```bash
-python3 "<plugin-root>/scripts/relay-job.py" --state-dir "<original-state-root>" send --follow-up "<original-job-id>" --stdin <<'RELAY_TASK_EOF'
+RELAY_JOB_HOST=codex python3 "<plugin-root>/scripts/relay-job.py" --state-dir "<original-state-root>" send --follow-up "<original-job-id>" --stdin <<'RELAY_TASK_EOF'
 <correction text>
 RELAY_TASK_EOF
 ```

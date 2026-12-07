@@ -49,11 +49,13 @@ The relay creates the state root and jobs directory with mode 0700, the SQLite d
 
 ## Notifications and host data
 
+The OpenCode installer writes commands and a manifest into the user's OpenCode configuration directory; uninstall removes only files recorded in the manifest that still match. The Antigravity package runs the relay scripts it ships. Claude, Antigravity, and OpenCode waiters are local processes run by the host's shell; there is no server delivery route for these notices.
+
 The Codex queue notification payload contains the relay job ID, terminal state, resolved state root, and exact result command. It does not include task text or credentials. Delivery status is recorded as sent, failed, uncertain, or pending; sent indicates the Codex CLI returned success. Receipt and automatic re-invocation were confirmed once for an idle thread.
 
-Claude background waiters record local registration and completion. Per job, the relay cannot observe whether Claude re-invoked the originating conversation; re-invocation was verified once in a live check. Use the printed manual collection commands if a waiter is missing.
+Host background waiters record local registration and completion. Per job, the relay cannot observe whether the host resumed the originating conversation; delivery remains uncertain. Use the printed manual collection commands if a waiter is missing.
 
-Before starting a backend CLI, the relay removes inherited `RELAY_JOB_*` variables and the host routing variables `CLAUDE_CODE_SESSION_ID`, `CLAUDE_PLUGIN_DATA`, `PLUGIN_DATA`, `CODEX_THREAD_ID`, and `CODEX_SESSION_ID`. It preserves backend configuration and authentication environment variables required by the installed CLI.
+Before starting a backend CLI, the relay removes inherited `RELAY_JOB_*` variables and the host routing variables `CLAUDE_CODE_SESSION_ID`, `CLAUDE_PLUGIN_DATA`, `PLUGIN_DATA`, `CODEX_THREAD_ID`, `CODEX_SESSION_ID`, `ANTIGRAVITY_CONVERSATION_ID`, and `OPENCODE_SESSION_ID`. It preserves backend configuration and authentication environment variables required by the installed CLI.
 
 ## Reporting
 

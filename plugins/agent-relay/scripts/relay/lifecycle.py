@@ -31,9 +31,58 @@ LOCK_ERROR = 'error'
 HOST_CONTEXT_KEYS = frozenset((
     'CLAUDE_CODE_SESSION_ID', 'CLAUDE_PLUGIN_DATA', 'PLUGIN_DATA',
     'CODEX_THREAD_ID', 'CODEX_SESSION_ID',
+    'ANTIGRAVITY_CONVERSATION_ID', 'OPENCODE_SESSION_ID',
 ))
 CODEX_QUEUE_TRANSPORT = 'codex-queue'
 CLAUDE_WAITER_TRANSPORT = 'claude-waiter'
+ABANDONED_CLAUDE_WAITER_ERROR = (
+    'The Claude waiter exited before local completion was recorded; the relay cannot '
+    'observe whether Claude re-invoked the originating conversation.'
+)
+HOST_WAITER_CONFIG = {
+    'claude': {
+        'label': 'Claude',
+        'transport': CLAUDE_WAITER_TRANSPORT,
+        'option_key': 'claude_waiter',
+        'lock_key': 'claude_waiter_lock',
+        'flag': '--claude-waiter',
+        'fault_point': 'claude_waiter_before_completion_record',
+        'reinvocation_note': (
+            'the relay cannot observe whether Claude re-invoked the originating conversation'
+        ),
+        'abandoned_error': ABANDONED_CLAUDE_WAITER_ERROR,
+    },
+    'antigravity': {
+        'label': 'Antigravity',
+        'transport': 'antigravity-waiter',
+        'option_key': 'host_waiter',
+        'lock_key': 'host_waiter_lock',
+        'flag': '--host-waiter',
+        'fault_point': 'host_waiter_before_completion_record',
+        'reinvocation_note': (
+            'the relay cannot observe whether Antigravity resumed the originating conversation'
+        ),
+        'abandoned_error': (
+            'The Antigravity waiter exited before local completion was recorded; the relay cannot '
+            'observe whether Antigravity resumed the originating conversation.'
+        ),
+    },
+    'opencode': {
+        'label': 'OpenCode',
+        'transport': 'opencode-waiter',
+        'option_key': 'host_waiter',
+        'lock_key': 'host_waiter_lock',
+        'flag': '--host-waiter',
+        'fault_point': 'host_waiter_before_completion_record',
+        'reinvocation_note': (
+            'the relay cannot observe whether OpenCode resumed the originating session'
+        ),
+        'abandoned_error': (
+            'The OpenCode waiter exited before local completion was recorded; the relay cannot '
+            'observe whether OpenCode resumed the originating session.'
+        ),
+    },
+}
 CODEX_QUEUE_TIMEOUT = 30.0
 # Group membership must not depend on the job's PATH, which may be empty or hostile.
 PS_EXECUTABLE = '/bin/ps'
@@ -45,10 +94,6 @@ RECONCILIATION_NOTIFICATION_ERROR = (
 ABANDONED_CODEX_NOTIFICATION_ERROR = (
     'The supervisor exited while the Codex queue notification was pending; '
     'delivery is uncertain.'
-)
-ABANDONED_CLAUDE_WAITER_ERROR = (
-    'The Claude waiter exited before local completion was recorded; the relay cannot '
-    'observe whether Claude re-invoked the originating conversation.'
 )
 _DETACHED_SUPERVISORS = []
 _CANCELLATION_UNSUPPORTED = (
@@ -112,12 +157,16 @@ def _make_job_id():
 def _host(environ=None):
     environ = os.environ if environ is None else environ
     explicit = environ.get('RELAY_JOB_HOST', '').strip().lower()
-    if explicit in ('claude', 'codex'):
+    if explicit in HOST_WAITER_CONFIG or explicit == 'codex':
         return explicit
     if environ.get('CLAUDE_CODE_SESSION_ID'):
         return 'claude'
     if environ.get('CODEX_THREAD_ID') or environ.get('CODEX_SESSION_ID'):
         return 'codex'
+    if environ.get('ANTIGRAVITY_CONVERSATION_ID'):
+        return 'antigravity'
+    if environ.get('OPENCODE_SESSION_ID'):
+        return 'opencode'
     return None
 
 
@@ -131,7 +180,16 @@ def _conversation_id(host=None, environ=None):
         return environ.get('CLAUDE_CODE_SESSION_ID') or None
     if host == 'codex':
         return environ.get('CODEX_THREAD_ID') or environ.get('CODEX_SESSION_ID') or None
+    if host == 'antigravity':
+        return environ.get('ANTIGRAVITY_CONVERSATION_ID') or None
+    if host == 'opencode':
+        return environ.get('OPENCODE_SESSION_ID') or None
     return None
+
+
+def host_waiter_config(host):
+    """Return the persisted waiter contract for a host, if it has a host waiter."""
+    return HOST_WAITER_CONFIG.get(host)
 
 
 def _conversation_key(host=None, conversation_id=None, environ=None):
@@ -171,6 +229,7 @@ def artifact_paths(job_or_dir):
         'supervisor_lock': os.path.join(directory, 'supervisor.lock'),
         'guard_lock': os.path.join(directory, 'guard.lock'),
         'claude_waiter_lock': os.path.join(directory, 'claude-waiter.lock'),
+        'host_waiter_lock': os.path.join(directory, 'host-waiter.lock'),
     }
 
 
@@ -434,12 +493,13 @@ def _settle_abandoned_notification(db, job):
         transport = CODEX_QUEUE_TRANSPORT
         lock_path = artifact_paths(job)['supervisor_lock']
         error = ABANDONED_CODEX_NOTIFICATION_ERROR
-    elif job.get('host') == 'claude':
-        transport = CLAUDE_WAITER_TRANSPORT
-        lock_path = artifact_paths(job)['claude_waiter_lock']
-        error = ABANDONED_CLAUDE_WAITER_ERROR
     else:
-        return job
+        waiter_config = host_waiter_config(job.get('host'))
+        if not waiter_config:
+            return job
+        transport = waiter_config['transport']
+        lock_path = artifact_paths(job)[waiter_config['lock_key']]
+        error = waiter_config['abandoned_error']
     row = next((item for item in db.notifications(job['id'])
                 if item['transport'] == transport), None)
     if not row or row['state'] != 'pending':
@@ -463,14 +523,15 @@ def _settle_abandoned_notification(db, job):
             db.update_notification(
                 conn, job['id'], transport, 'uncertain', last_error=error, attempts=1,
             )
-            if transport == CLAUDE_WAITER_TRANSPORT:
+            waiter_config = host_waiter_config(job.get('host'))
+            if waiter_config:
                 options = dict(current.get('options') or {})
-                waiter = dict(options.get('claude_waiter') or {})
+                waiter = dict(options.get(waiter_config['option_key']) or {})
                 if waiter.get('state') == 'registered':
                     waiter.update({
                         'state': 'uncertain', 'ended_at': _timestamp(), 'error': error,
                     })
-                    options['claude_waiter'] = waiter
+                    options[waiter_config['option_key']] = waiter
                     db.update_job(conn, job['id'], options=options)
             return db.get_job(job['id'], conn)
     finally:
@@ -570,15 +631,16 @@ def _entrypoint():
 
 
 def collection_command(state_root, job_id, operation, host=None):
-    if operation not in ('wait', 'result', 'cancel'):
+    if operation not in ('wait', 'result', 'cancel', 'status'):
         raise ValueError('unsupported collection operation: {}'.format(operation))
     # Start with python3 so Claude's Bash(python3:*) permission pattern matches it.
     command = 'python3 {} --state-dir {} {} {}'.format(
         shlex.quote(_entrypoint()), shlex.quote(os.path.realpath(state_root)),
         operation, shlex.quote(job_id),
     )
-    if operation == 'wait' and host == 'claude':
-        command += ' --claude-waiter'
+    waiter_config = host_waiter_config(host)
+    if operation == 'wait' and waiter_config:
+        command += ' {}'.format(waiter_config['flag'])
     return command
 
 

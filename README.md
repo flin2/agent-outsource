@@ -1,6 +1,6 @@
 # agent-relay
 
-agent-relay lets a Claude Code or Codex session hand a bounded task, such as a review, a diagnosis, or a small fix, to another coding agent and collect the answer later. It is a standalone plugin package: both hosts call the same job manager, and each job runs on one of four backends.
+agent-relay lets a Claude Code, Codex, Antigravity CLI, or OpenCode session hand a bounded task, such as a review, a diagnosis, or a small fix, to another coding agent and collect the answer later. The hosts call the same job manager, and each job runs on one of four backends.
 
 - Jobs run detached, so they outlive the command that launched them.
 - Jobs can be listed, collected, and cancelled, and a finished job can be continued in the session it recorded.
@@ -22,7 +22,7 @@ Every new job names its backend; nothing is chosen for you.
 
 ## Quick start
 
-Install the plugin from this repository's marketplace, in whichever host you use.
+Install the plugin for your host. For completion notices and manual collection, see the [host table](plugins/agent-relay/README.md#hosts).
 
 ```sh
 # Claude Code
@@ -32,6 +32,12 @@ claude plugin install agent-relay@agent-relay
 # Codex
 codex plugin marketplace add flin2/agent-relay
 codex plugin add agent-relay@agent-relay
+
+# Antigravity CLI
+agy plugin install https://github.com/flin2/agent-relay/tree/main/plugins/agent-relay-antigravity
+
+# OpenCode (from the root of a clone)
+python3 plugins/agent-relay/scripts/opencode-install.py install
 ```
 
 Then, from a Claude Code session:
@@ -68,7 +74,7 @@ python3 plugins/agent-relay/scripts/relay-job.py result <job-id>
 | `result` | Print a job's response, or its partial output with a label. |
 | `cancel` | Request cancellation and wait for confirmation. |
 
-- Claude Code names these `/agent-relay:<command>`; Codex names them `$agent-relay:relay-<command>`.
+- Claude Code names these `/agent-relay:<command>`; Codex uses `$agent-relay:relay-<command>`, Antigravity uses `relay-<command>` skills, and OpenCode uses `/relay-<command>` in the TUI.
 - `setup`, `review`, and `adversarial-review` exist only as host commands. The job manager script has the rest, plus `wait`, which blocks until a job ends and reports the outcome in its exit code, and `prune`, which removes the artifacts of old finished jobs.
 
 ## State and notifications
@@ -94,6 +100,8 @@ python3 -m unittest discover -s tests -p 'test_codex.py'
 python3 -m unittest discover -s tests -p 'test_claude.py'
 python3 -m unittest discover -s tests -p 'test_antigravity.py'
 python3 -m unittest discover -s tests -p 'test_hosts.py'
+python3 -m unittest discover -s tests -p 'test_generate_hosts.py'
+python3 -m unittest discover -s tests -p 'test_opencode_install.py'
 python3 -m unittest discover -s tests -p 'test_notify.py'
 python3 -m unittest discover -s tests -p 'test_external.py'
 python3 tests/validate-package.py

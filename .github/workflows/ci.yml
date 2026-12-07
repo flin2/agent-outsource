@@ -47,6 +47,10 @@ jobs:
         run: python3 -m unittest discover -s tests -p 'test_notify.py'
       - name: Run external-session resume and send tests
         run: python3 -m unittest discover -s tests -p 'test_external.py'
+      - name: Run OpenCode installer tests
+        run: python3 -m unittest discover -s tests -p 'test_opencode_install.py'
+      - name: Run host generation tests
+        run: python3 -m unittest discover -s tests -p 'test_generate_hosts.py'
       - name: Validate package metadata and public boundary
         run: python3 tests/validate-package.py
       - name: Check shell syntax

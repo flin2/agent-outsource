@@ -8,10 +8,12 @@ import os
 from pathlib import Path
 import re
 import sys
+import subprocess
 
 
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT / 'plugins/agent-relay'
+AGY = ROOT / 'plugins/agent-relay-antigravity'
 
 
 def main():
@@ -42,6 +44,10 @@ def main():
                 errors.append('codex: keep discovery separate from Claude skills')
             if not (PLUGIN / 'codex-skills').is_dir():
                 errors.append('codex: skill directory is missing')
+    agy_manifest = json.loads((AGY / 'plugin.json').read_text())
+    if agy_manifest.get('name') != 'agent-relay':
+        errors.append('antigravity: unexpected package name')
+    versions.append(agy_manifest.get('version'))
     changelog = (PLUGIN / 'CHANGELOG.md').read_text()
     header = re.search(r'^## ([0-9]+\.[0-9]+\.[0-9]+) — ', changelog, re.M)
     versions.append(header.group(1) if header else None)
@@ -52,6 +58,7 @@ def main():
 
     required_files = (
         'scripts/relay-job.py',
+        'scripts/opencode-install.py',
         'scripts/relay/__init__.py',
         'scripts/relay/store.py',
         'scripts/relay/lifecycle.py',
@@ -107,24 +114,54 @@ def main():
         if not (PLUGIN / 'codex-skills' / ('relay-' + skill) / 'SKILL.md').is_file():
             errors.append('missing Codex skill: relay-' + skill)
 
+    for path in sorted((PLUGIN / 'opencode/commands').glob('*.md')):
+        frontmatter = path.read_text(encoding='utf-8').split('---', 2)
+        if len(frontmatter) == 3 and re.search(r'^\s*subtask\s*:', frontmatter[1], re.M):
+            errors.append('invalid OpenCode frontmatter: ' + str(path))
+    if not os.access(str(PLUGIN / 'scripts/opencode-install.py'), os.X_OK):
+        errors.append('scripts/opencode-install.py must be executable')
+
+    for skill in ('setup', 'run', 'review', 'adversarial-review', 'status', 'result', 'resume', 'send', 'cancel', 'runtime'):
+        if not (AGY / 'skills' / ('relay-' + skill) / 'SKILL.md').is_file():
+            errors.append('missing Antigravity skill: relay-' + skill)
+
+    check = subprocess.run([sys.executable, str(ROOT / 'tools/generate-host-files.py'), '--check'], capture_output=True, text=True)
+    if check.returncode:
+        errors.append('generated host files: ' + (check.stderr.strip() or check.stdout.strip()))
+
     host_docs = []
     for directory in ('commands', 'agents', 'skills', 'codex-skills'):
         host_docs.extend((PLUGIN / directory).rglob('*.md'))
+    host_docs.extend((AGY / 'skills').rglob('*.md'))
+    host_docs.extend((PLUGIN / 'opencode/commands').rglob('*.md'))
     reference_pattern = re.compile(r'(?P<path>(?:scripts|\.\./\.\./prompts)/[A-Za-z0-9._/-]+)')
     for doc in host_docs:
         content = doc.read_text(encoding='utf-8')
+        package = AGY if AGY in doc.parents else PLUGIN
         for match in reference_pattern.finditer(content):
             reference = match.group('path')
-            target = (PLUGIN / reference) if reference.startswith('scripts/') else (doc.parent / reference)
+            target = (package / reference) if reference.startswith('scripts/') else (doc.parent / reference)
             if not target.is_file():
                 errors.append('{} references missing package file {}'.format(
-                    doc.relative_to(PLUGIN), reference,
+                    doc.relative_to(ROOT), reference,
                 ))
         for line_number, line in enumerate(content.splitlines(), 1):
             if 'relay-job.py' in line and re.search(r'\brun\b', line) and '--backend' not in line:
                 errors.append('{}:{} invokes run without --backend'.format(
-                    doc.relative_to(PLUGIN), line_number,
+                    doc.relative_to(ROOT), line_number,
                 ))
+
+    host_paths = (
+        ('claude', (PLUGIN / 'commands').rglob('*.md')),
+        ('codex', (PLUGIN / 'codex-skills').rglob('*.md')),
+        ('antigravity', (AGY / 'skills').rglob('*.md')),
+        ('opencode', (PLUGIN / 'opencode/commands').rglob('*.md')),
+    )
+    for host, paths in host_paths:
+        for path in paths:
+            for number, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
+                if 'relay-job.py' in line and re.search(r'\bpython3\b', line) and 'RELAY_JOB_HOST=' + host not in line:
+                    errors.append('{}:{} invokes relay-job.py without RELAY_JOB_HOST={}'.format(path.relative_to(ROOT), number, host))
 
     legacy_package_name = 'opencode' + '-' + 'helper'
     legacy_manager_name = 'oc' + '-' + 'job.py'
@@ -182,6 +219,8 @@ def main():
         PLUGIN / 'skills/relay-runtime/SKILL.md',
         PLUGIN / 'skills/relay-prompting/SKILL.md',
         PLUGIN / 'prompts/codex-runtime.md',
+        *(AGY / 'skills' / ('relay-' + name) / 'SKILL.md' for name in ('run', 'review', 'resume', 'send', 'setup', 'result')),
+        *(PLUGIN / 'opencode/commands' / ('relay-' + name + '.md') for name in ('run', 'review', 'resume', 'send', 'setup', 'result')),
     )
     backend_terms = (
         ('OpenCode', r'\bopencode\b'),

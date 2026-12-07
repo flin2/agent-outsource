@@ -10,6 +10,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import uuid
@@ -31,6 +32,7 @@ def load_helper(name):
 
 JOB = load_helper('relay-job')
 SESSION = load_helper('oc-session')
+from relay import cli, lifecycle, store
 
 # Per-test Claude stub: records the variables the job received and emits a successful stream.
 CLAUDE_HOST_STUB = r'''#!/bin/sh
@@ -42,7 +44,7 @@ for arg in "$@"; do
 done
 cat > /dev/null
 : > "${RELAY_STUB_CLAUDE_ENV_FILE:?}"
-for name in CLAUDECODE CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_SESSION_ID CLAUDE_CODE_OAUTH_TOKEN CLAUDE_PLUGIN_DATA PLUGIN_DATA CODEX_THREAD_ID CODEX_SESSION_ID CODEX_HOME OPENAI_API_KEY ANTHROPIC_API_KEY RELAY_JOB_HOST RELAY_JOB_CONVERSATION_ID RELAY_JOB_STATE_DIR RELAY_JOB_ENV_LEAK_TEST; do
+for name in CLAUDECODE CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_SESSION_ID CLAUDE_CODE_OAUTH_TOKEN CLAUDE_PLUGIN_DATA PLUGIN_DATA CODEX_THREAD_ID CODEX_SESSION_ID ANTIGRAVITY_CONVERSATION_ID OPENCODE_SESSION_ID CODEX_HOME OPENAI_API_KEY ANTHROPIC_API_KEY RELAY_JOB_HOST RELAY_JOB_CONVERSATION_ID RELAY_JOB_STATE_DIR RELAY_JOB_ENV_LEAK_TEST; do
   printf '%s=%s\n' "$name" "$(printenv "$name" || printf '<unset>')" >> "$RELAY_STUB_CLAUDE_ENV_FILE"
 done
 printf '{"type":"system","subtype":"init","session_id":"%s","apiKeySource":"ANTHROPIC_API_KEY"}\n' "$session_id"
@@ -108,6 +110,8 @@ class RelayTests(unittest.TestCase):
             '  printf "PLUGIN_DATA=%s\\n" "${PLUGIN_DATA-<unset>}" >> "$RELAY_STUB_ENV_FILE"\n'
             '  printf "CODEX_THREAD_ID=%s\\n" "${CODEX_THREAD_ID-<unset>}" >> "$RELAY_STUB_ENV_FILE"\n'
             '  printf "CODEX_SESSION_ID=%s\\n" "${CODEX_SESSION_ID-<unset>}" >> "$RELAY_STUB_ENV_FILE"\n'
+            '  printf "ANTIGRAVITY_CONVERSATION_ID=%s\\n" "${ANTIGRAVITY_CONVERSATION_ID-<unset>}" >> "$RELAY_STUB_ENV_FILE"\n'
+            '  printf "OPENCODE_SESSION_ID=%s\\n" "${OPENCODE_SESSION_ID-<unset>}" >> "$RELAY_STUB_ENV_FILE"\n'
             '  printf "CODEX_HOME=%s\\n" "${CODEX_HOME-<unset>}" >> "$RELAY_STUB_ENV_FILE"\n'
             '  printf "OPENAI_API_KEY=%s\\n" "${OPENAI_API_KEY-<unset>}" >> "$RELAY_STUB_ENV_FILE"\n'
             'fi\n'
@@ -124,6 +128,7 @@ class RelayTests(unittest.TestCase):
         for key in list(self.base_env):
             if key.startswith('RELAY_JOB_') or key in (
                 'CLAUDE_CODE_SESSION_ID', 'CODEX_THREAD_ID', 'CODEX_SESSION_ID',
+                'ANTIGRAVITY_CONVERSATION_ID', 'OPENCODE_SESSION_ID',
                 'CLAUDE_PLUGIN_DATA', 'PLUGIN_DATA',
             ):
                 self.base_env.pop(key, None)
@@ -172,8 +177,10 @@ class RelayTests(unittest.TestCase):
         self.assertEqual(str(uuid.UUID(job_id)), job_id)
         self.pending.add(job_id)
         wait_args = ['wait', job_id, '--timeout', '10', '--interval', '0.05']
-        if environment.get('RELAY_JOB_HOST') == 'claude':
-            wait_args.append('--claude-waiter')
+        host = environment.get('RELAY_JOB_HOST')
+        waiter_config = lifecycle.host_waiter_config(host)
+        if waiter_config:
+            wait_args.append(waiter_config['flag'])
         waited = self.run_command(*wait_args, env=environment)
         self.assertEqual(waited.returncode, 0, waited.stderr)
         started = time.monotonic()
@@ -184,6 +191,21 @@ class RelayTests(unittest.TestCase):
         output = self.run_command('result', job_id, env=environment)
         self.assertEqual(output.returncode, 0, output.stderr)
         return job_id, result.stderr, output.stdout
+
+    def launch_and_wait_manually(self, environment, task):
+        result = self.run_command(
+            'run', '--backend', 'opencode', '--route', 'sub', '--dir', str(self.repo_a),
+            '--stdin', env=environment, task=task,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        job_id = result.stdout.strip()
+        self.pending.add(job_id)
+        waited = self.run_command(
+            'wait', job_id, '--timeout', '10', '--interval', '0.05', env=environment,
+        )
+        self.assertEqual(waited.returncode, 0, waited.stderr)
+        self.pending.remove(job_id)
+        return job_id, result.stderr
 
     def read_meta(self, job_id):
         return JOB._read_meta(JOB._job_dir(str(self.state), job_id))
@@ -235,9 +257,23 @@ class RelayTests(unittest.TestCase):
             ({'RELAY_JOB_HOST': 'claude', 'CLAUDE_CODE_SESSION_ID': 'claude',
               'CODEX_THREAD_ID': 'foreign'},
              ('claude', 'claude', 'claude:claude')),
+            ({'RELAY_JOB_HOST': 'antigravity', 'ANTIGRAVITY_CONVERSATION_ID': 'agy',
+              'CLAUDE_CODE_SESSION_ID': 'foreign'},
+             ('antigravity', 'agy', 'antigravity:agy')),
+            ({'RELAY_JOB_HOST': 'opencode', 'OPENCODE_SESSION_ID': 'oc',
+              'CODEX_THREAD_ID': 'foreign'},
+             ('opencode', 'oc', 'opencode:oc')),
+            ({'RELAY_JOB_HOST': 'opencode', 'RELAY_JOB_CONVERSATION_ID': 'explicit-opencode',
+              'ANTIGRAVITY_CONVERSATION_ID': 'foreign'},
+             ('opencode', 'explicit-opencode', 'opencode:explicit-opencode')),
             ({'CODEX_THREAD_ID': 'thread', 'CODEX_SESSION_ID': 'session'},
              ('codex', 'thread', 'codex:thread')),
             ({'CODEX_SESSION_ID': 'session'}, ('codex', 'session', 'codex:session')),
+            ({'ANTIGRAVITY_CONVERSATION_ID': 'agy'},
+             ('antigravity', 'agy', 'antigravity:agy')),
+            ({'OPENCODE_SESSION_ID': 'oc'}, ('opencode', 'oc', 'opencode:oc')),
+            ({'RELAY_JOB_CONVERSATION_ID': 'manual', 'ANTIGRAVITY_CONVERSATION_ID': 'agy'},
+             ('antigravity', 'manual', 'antigravity:manual')),
             ({old_conversation_key: 'old', 'HOME': str(self.root / 'home')},
              (None, None, None)),
         )
@@ -247,6 +283,168 @@ class RelayTests(unittest.TestCase):
                 conversation = JOB._conversation_id(host)
                 key = JOB._conversation_key(host, conversation)
                 self.assertEqual((host, conversation, key), expected)
+
+        fallback_cases = (
+            ({'CLAUDE_CODE_SESSION_ID': 'claude', 'CODEX_THREAD_ID': 'codex',
+              'ANTIGRAVITY_CONVERSATION_ID': 'agy', 'OPENCODE_SESSION_ID': 'oc'}, 'claude'),
+            ({'CODEX_SESSION_ID': 'codex', 'ANTIGRAVITY_CONVERSATION_ID': 'agy',
+              'OPENCODE_SESSION_ID': 'oc'}, 'codex'),
+            ({'ANTIGRAVITY_CONVERSATION_ID': 'agy', 'OPENCODE_SESSION_ID': 'oc'}, 'antigravity'),
+        )
+        for environment, expected in fallback_cases:
+            with self.subTest(fallback=environment), mock.patch.dict(os.environ, environment, clear=True):
+                self.assertEqual(JOB._host(), expected)
+
+    def test_new_host_waiters_record_registration_completion_interruption_and_abandonment(self):
+        hosts = (
+            ('antigravity', 'ANTIGRAVITY_CONVERSATION_ID', 'agy-test-conversation'),
+            ('opencode', 'OPENCODE_SESSION_ID', 'opencode-test-session'),
+        )
+        for host, conversation_key, conversation_id in hosts:
+            with self.subTest(host=host):
+                environment = dict(
+                    self.base_env, RELAY_JOB_HOST=host,
+                    **{conversation_key: conversation_id},
+                )
+                job_id, handoff = self.launch_and_wait_manually(
+                    environment, '{} waiter completion\n'.format(host),
+                )
+                wait_line = next(
+                    line for line in handoff.splitlines()
+                    if line.startswith('[agent-relay] wait: ')
+                )
+                self.assertTrue(wait_line.endswith('--host-waiter'), wait_line)
+                if host == 'antigravity':
+                    self.assertIn('run_command', handoff)
+                    self.assertIn('WaitMsBeforeAsync', handoff)
+                    self.assertIn('Antigravity resumes the conversation when it exits', handoff)
+                else:
+                    self.assertIn('background: true', handoff)
+                    self.assertIn('OpenCode resumes the session when it exits', handoff)
+
+                db = store.Store(str(self.state))
+                entered = threading.Event()
+                release = threading.Event()
+                results = []
+
+                def controlled_wait(*args, **kwargs):
+                    entered.set()
+                    if not release.wait(5):
+                        raise TimeoutError('waiter test was not released')
+                    return 0
+
+                def run_waiter():
+                    try:
+                        results.append(cli.cmd_wait([job_id, '--host-waiter']))
+                    except BaseException as exc:
+                        results.append(exc)
+
+                with mock.patch.dict(os.environ, environment, clear=True), mock.patch.object(
+                        cli, '_run_wait', controlled_wait):
+                    thread = threading.Thread(target=run_waiter)
+                    thread.start()
+                    try:
+                        self.assertTrue(entered.wait(5), 'waiter did not enter its wait phase')
+                        registered = db.get_job(job_id)
+                        notification = db.notifications(job_id)[0]
+                        self.assertEqual(registered['options']['host_waiter']['state'], 'registered')
+                        self.assertEqual(notification['transport'], '{}-waiter'.format(host))
+                        self.assertEqual(notification['state'], 'pending')
+                        self.assertEqual(notification['attempts'], 0)
+                    finally:
+                        release.set()
+                        thread.join(timeout=5)
+                    self.assertFalse(thread.is_alive(), 'waiter did not finish')
+                self.assertEqual(results, [0])
+                completed = db.get_job(job_id)
+                notification = db.notifications(job_id)[0]
+                self.assertEqual(completed['options']['host_waiter']['state'], 'completed')
+                self.assertEqual(notification['state'], 'uncertain')
+                self.assertIn('resumed the originating', notification['last_error'])
+
+                interrupted_id, _ = self.launch_and_wait_manually(
+                    environment, '{} interrupted waiter\n'.format(host),
+                )
+                with mock.patch.dict(os.environ, environment, clear=True), mock.patch.object(
+                        cli, '_run_wait', side_effect=KeyboardInterrupt):
+                    with self.assertRaises(KeyboardInterrupt):
+                        cli.cmd_wait([interrupted_id, '--host-waiter'])
+                interrupted = db.get_job(interrupted_id)
+                self.assertEqual(interrupted['options']['host_waiter']['state'], 'uncertain')
+                self.assertEqual(db.notifications(interrupted_id)[0]['state'], 'uncertain')
+
+                abandoned_id, _ = self.launch_and_wait_manually(
+                    environment, '{} abandoned waiter\n'.format(host),
+                )
+                with db.transaction() as conn:
+                    abandoned = db.get_job(abandoned_id, conn)
+                    options = dict(abandoned.get('options') or {})
+                    options['host_waiter'] = {
+                        'state': 'registered', 'command': 'wait {} --host-waiter'.format(abandoned_id),
+                    }
+                    db.update_job(conn, abandoned_id, options=options)
+                    db.insert_notification(conn, abandoned_id, '{}-waiter'.format(host), 'pending')
+                settled = lifecycle.reconcile_job(db, abandoned_id)
+                abandoned_notification = db.notifications(abandoned_id)[0]
+                self.assertEqual(abandoned_notification['state'], 'uncertain')
+                self.assertIn('waiter exited', abandoned_notification['last_error'])
+                self.assertEqual(settled['options']['host_waiter']['state'], 'uncertain')
+                lock_path = lifecycle.artifact_paths(settled)['host_waiter_lock']
+                self.assertTrue(lock_path.endswith('host-waiter.lock'))
+
+    def test_host_waiter_flags_are_limited_to_their_host_jobs(self):
+        jobs = {}
+        environments = {
+            'claude': dict(
+                self.base_env, RELAY_JOB_HOST='claude',
+                RELAY_JOB_CONVERSATION_ID='flag-claude-conversation',
+            ),
+            'codex': dict(self.base_env, RELAY_JOB_HOST='codex'),
+            'hostless': dict(self.base_env),
+            'antigravity': dict(
+                self.base_env, RELAY_JOB_HOST='antigravity',
+                ANTIGRAVITY_CONVERSATION_ID='flag-antigravity-conversation',
+            ),
+            'opencode': dict(
+                self.base_env, RELAY_JOB_HOST='opencode',
+                OPENCODE_SESSION_ID='flag-opencode-session',
+            ),
+        }
+        for host, environment in environments.items():
+            jobs[host], _, _ = self.launch_and_collect(environment, '{} flag check\n'.format(host))
+
+        for host in ('claude', 'codex', 'hostless'):
+            with self.subTest(host=host):
+                refused = self.run_command('wait', jobs[host], '--host-waiter', env=environments[host])
+                self.assertNotEqual(refused.returncode, 0)
+                self.assertIn('--host-waiter is only valid', refused.stderr)
+        for host in ('antigravity', 'opencode'):
+            with self.subTest(host=host):
+                refused = self.run_command(
+                    'wait', jobs[host], '--claude-waiter', env=environments[host],
+                )
+                self.assertNotEqual(refused.returncode, 0)
+                self.assertIn('--claude-waiter is only valid for Claude host jobs', refused.stderr)
+
+    def test_status_labels_all_conversations_when_current_host_has_no_id(self):
+        claude_env = dict(
+            self.base_env, RELAY_JOB_HOST='claude',
+            RELAY_JOB_CONVERSATION_ID='status-claude-conversation',
+        )
+        claude_id, _, _ = self.launch_and_collect(claude_env, 'Claude status fixture\n')
+        unidentified_env = dict(self.base_env, RELAY_JOB_HOST='opencode')
+        unidentified_id, _, _ = self.launch_and_collect(
+            unidentified_env, 'unidentified host status fixture\n',
+        )
+        listing = self.run_command('status', '--dir', str(self.repo_a), env=unidentified_env)
+        self.assertEqual(listing.returncode, 0, listing.stderr)
+        self.assertIn(claude_id, listing.stdout)
+        self.assertIn(unidentified_id, listing.stdout)
+        self.assertIn(
+            '(20 most recent jobs across all conversations; this host gave no conversation ID; pass --all for every job)',
+            listing.stdout,
+        )
+        self.assertNotIn('(current conversation jobs;', listing.stdout)
 
     def test_jobs_are_conversation_scoped_across_state_root_and_workspace_filtered(self):
         env_a = dict(self.base_env, RELAY_JOB_HOST='claude', RELAY_JOB_CONVERSATION_ID='conversation-a')
@@ -368,6 +566,8 @@ class RelayTests(unittest.TestCase):
             PLUGIN_DATA='/fixture/plugin-data',
             CODEX_THREAD_ID='foreign-codex-thread',
             CODEX_SESSION_ID='foreign-codex-session',
+            ANTIGRAVITY_CONVERSATION_ID='foreign-antigravity-conversation',
+            OPENCODE_SESSION_ID='foreign-opencode-session',
         )
         job_id, _, _ = self.launch_and_collect(environment, 'preserve this task\n')
         metadata = self.read_meta(job_id)
@@ -378,6 +578,7 @@ class RelayTests(unittest.TestCase):
             'RELAY_JOB_HOST', 'RELAY_JOB_CONVERSATION_ID', 'RELAY_JOB_STATE_DIR',
             'RELAY_JOB_ENV_LEAK_TEST', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_PLUGIN_DATA',
             'PLUGIN_DATA', 'CODEX_THREAD_ID', 'CODEX_SESSION_ID',
+            'ANTIGRAVITY_CONVERSATION_ID', 'OPENCODE_SESSION_ID',
         ):
             self.assertEqual(captured[key], '<unset>', key)
         self.assertEqual(captured['CODEX_HOME'], str(self.root / 'codex-home'))
@@ -565,6 +766,8 @@ class RelayTests(unittest.TestCase):
             CLAUDE_CODE_SESSION_ID='foreign-claude-session', CLAUDE_CODE_OAUTH_TOKEN='fixture-oauth',
             CLAUDE_PLUGIN_DATA='/fixture/claude-data', PLUGIN_DATA='/fixture/plugin-data',
             CODEX_THREAD_ID='foreign-codex-thread', CODEX_SESSION_ID='foreign-codex-session',
+            ANTIGRAVITY_CONVERSATION_ID='foreign-antigravity-conversation',
+            OPENCODE_SESSION_ID='foreign-opencode-session',
             ANTHROPIC_API_KEY='fixture-provider-key', PATH=path,
             RELAY_STUB_CLAUDE_ENV_FILE=str(claude_env),
         )
@@ -587,6 +790,7 @@ class RelayTests(unittest.TestCase):
         for key in (
             'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_OAUTH_TOKEN',
             'CLAUDE_PLUGIN_DATA', 'PLUGIN_DATA', 'CODEX_THREAD_ID', 'CODEX_SESSION_ID',
+            'ANTIGRAVITY_CONVERSATION_ID', 'OPENCODE_SESSION_ID',
             'RELAY_JOB_HOST', 'RELAY_JOB_CONVERSATION_ID', 'RELAY_JOB_STATE_DIR',
             'RELAY_JOB_ENV_LEAK_TEST',
         ):
