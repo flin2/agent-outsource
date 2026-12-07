@@ -82,7 +82,16 @@ cat > "$BIN/opencode" <<'STUB'
 case "${1:-}" in
   auth) echo "stub-auth: ${*:2}"; exit 0 ;;
   run)
+        if [ "${2:-}" = "--help" ]; then
+          if [ "${OC_STUB_LEGACY:-0}" = "1" ]; then
+            printf '  --dir string\n  --variant string\n  --attach string\n  --dangerously-skip-permissions\n'
+          else
+            printf '  --session string\n  --model, -m string  provider/model#variant\n  --auto\n'
+          fi
+          exit 0
+        fi
         printf '%s\0' "$@" > "$OC_STUB_ARGS_FILE"
+        printf '%s\n' "$PWD" > "$OC_STUB_CWD_FILE"
         printf '%s\n' "${OC_RELAY_SINGLE_ATTEMPT:-0}" > "$OC_STUB_MODE_FILE"
         if [ "${OC_STUB_SLEEP:-0}" = "1" ]; then
           printf 'started\n' > "$OC_STUB_STARTED_FILE"
@@ -100,15 +109,20 @@ case "${1:-}" in
         [ "${OC_STUB_STDERR:-0}" = "1" ] && printf 'STUB_STDERR\n' >&2
         exit "${OC_STUB_EXIT:-0}" ;;
   models)
-        if [ "${2:-}" = "deepseek" ]; then
-          for model in deepseek-v4-pro deepseek-v4-flash; do printf '%s/%s\n' "$2" "$model"; done
-        else
+        [ -z "${2:-}" ] || { echo "stub: models takes no provider" >&2; exit 2; }
+        for provider in opencode opencode-go; do
           for model in glm-5.9 glm-5.10 glm-5.10-flash glm-5 kimi-k3 kimi-k2.7-code deepseek-v4-pro deepseek-v4-flash; do
-            printf '%s/%s\n' "${2:-}" "$model"
+            printf '%s/%s\n' "$provider" "$model"
           done
-        fi
+        done
+        for model in deepseek-v4-pro deepseek-v4-flash; do printf 'deepseek/%s\n' "$model"; done
         exit 0 ;;
   session)
+        if [ "${2:-}" = "export" ]; then
+          [ "${3:-}" = "ses_missing" ] && { echo "Session not found: $3" >&2; exit 1; }
+          printf '{"info":{"id":"%s"},"messages":[]}\n' "${3:-}"
+          exit 0
+        fi
         if [ "${2:-}" = "list" ] && [ "${OC_STUB_SESSIONS:-0}" = "1" ]; then
           now="$(python3 -c 'import time; print(int(time.time() * 1000))')"
           if [ -n "${OC_STUB_TITLE:-}" ]; then
@@ -135,6 +149,7 @@ export OC_STUB_STARTED_FILE="$WORK/stub-opencode.started"
 export OC_STUB_STOPPED_FILE="$WORK/stub-opencode.stopped"
 export OC_STUB_ARGS_FILE="$WORK/stub-opencode.args"
 export OC_STUB_MODE_FILE="$WORK/stub-opencode.mode"
+export OC_STUB_CWD_FILE="$WORK/stub-opencode.cwd"
 
 esc="$(printf '\033')"
 out="$(bash "$SCRIPTS/oc-sub.sh" --dir "$REPO" --quiet "hello sub")"
@@ -188,11 +203,26 @@ literal_out="$WORK/literal-task.out"
 printf '%s' "$literal_task" | bash "$SCRIPTS/oc-sub.sh" --dir "$REPO" --quiet --write --model glm --effort high --session ses_exact --stdin > "$literal_out"
 expect_has "literal stdin task reaches OpenCode" "$(cat "$literal_out")" "STUB_OK"
 expect_argv "model, effort, exact session, and literal task use exact arguments" "$OC_STUB_ARGS_FILE" \
+  run --agent build --format default -m 'opencode/glm-5.10#high' -s ses_exact "$literal_task"
+expect_has "OpenCode runs in the requested directory" "$(cat "$OC_STUB_CWD_FILE")" "$REPO"
+
+printf '%s' "$literal_task" | OC_STUB_LEGACY=1 bash "$SCRIPTS/oc-sub.sh" --dir "$REPO" --quiet --write --model glm --effort high --session ses_exact --stdin >/dev/null
+expect_argv "older OpenCode CLI keeps --dir and --variant" "$OC_STUB_ARGS_FILE" \
   run --agent build --format default --dir "$REPO" -m opencode/glm-5.10 --variant high -s ses_exact "$literal_task"
 
 OC_SKIP_PERMISSIONS=1 bash "$SCRIPTS/oc-api.sh" --dir "$REPO" --quiet --model v4-pro --session ses_permission "permissions" >/dev/null
-expect_argv "dangerous permission bypass is opt-in and forwarded exactly" "$OC_STUB_ARGS_FILE" \
+expect_argv "permission bypass is opt-in and forwarded exactly" "$OC_STUB_ARGS_FILE" \
+  run --agent plan --format default -m deepseek/deepseek-v4-pro --auto -s ses_permission permissions
+OC_STUB_LEGACY=1 OC_SKIP_PERMISSIONS=1 bash "$SCRIPTS/oc-api.sh" --dir "$REPO" --quiet --model v4-pro --session ses_permission "permissions" >/dev/null
+expect_argv "older OpenCode CLI keeps the dangerous permission flag" "$OC_STUB_ARGS_FILE" \
   run --agent plan --format default --dir "$REPO" -m deepseek/deepseek-v4-pro --dangerously-skip-permissions -s ses_permission permissions
+
+rc=0
+bash "$SCRIPTS/oc-sub.sh" --dir "$REPO" --quiet --session ses_missing "m" >/dev/null 2>&1 || rc=$?
+if [ "$rc" -eq 2 ]; then ok "missing OpenCode session refuses instead of starting a new one"; else bad "missing OpenCode session refuses instead of starting a new one"; fi
+rc=0
+bash "$SCRIPTS/oc-sub.sh" --dir "$REPO" --quiet --effort high "m" >/dev/null 2>&1 || rc=$?
+if [ "$rc" -eq 2 ]; then ok "effort without a model refuses on OpenCode 2"; else bad "effort without a model refuses on OpenCode 2"; fi
 
 stream_out="$WORK/standalone.stdout"
 stream_err="$WORK/standalone.stderr"
@@ -227,7 +257,7 @@ expect_absent "standalone wrapper omits relay completion trailer" "$out" "[relay
 out="$(OC_STUB_SESSIONS=1 bash "$SCRIPTS/oc-sub.sh" --dir "$REPO" --quiet --resume-latest "latest session task")"
 expect_has "latest-session shortcut resumes the recorded session" "$out" "[relay-session] id=ses_mine"
 expect_argv "latest-session shortcut passes an exact session argument" "$OC_STUB_ARGS_FILE" \
-  run --agent plan --format default --dir "$REPO" -s ses_mine "latest session task"
+  run --agent plan --format default -s ses_mine "latest session task"
 
 out="$(OC_STUB_SESSIONS=1 python3 "$job" run --backend opencode --route sub --wait --dir "$REPO" --label "relay title smoke" --stdin <<'RELAY_TASK_EOF'
 foreground job

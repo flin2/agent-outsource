@@ -230,23 +230,60 @@ def send_codex(session_id, message, response_path, events_path=None, timeout=Non
         time.sleep(interval)
 
 
+def _opencode_run_flags():
+    # OpenCode 2 dropped `run --attach`, `--dir`, and `--variant` (it connects with
+    # `--server`, takes the directory from the process, and reads `provider/model#variant`),
+    # and its `--session` creates a session that does not exist. Use the older flags only
+    # where the installed CLI still lists them.
+    try:
+        completed = subprocess.run(
+            ['opencode', 'run', '--help'], stdin=subprocess.DEVNULL, capture_output=True,
+            text=True, check=False, timeout=30,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return set()
+    text = completed.stdout + completed.stderr
+    return {flag for flag in ('--attach', '--dir', '--variant')
+            if re.search(r'(^|[\s,])' + re.escape(flag) + r'([\s,=]|$)', text)}
+
+
 def send_opencode(session_id, message, response_path, attach, cwd, write=False,
                   model=None, effort=None, timeout=None):
+    flags = _opencode_run_flags()
+    server_flag = '--attach' if '--attach' in flags else '--server'
+    if server_flag == '--server':
+        try:
+            exists = subprocess.run(
+                ['opencode', 'session', 'export', session_id, '--server', attach],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                cwd=cwd or None, check=False, timeout=60,
+            ).returncode == 0
+        except (OSError, subprocess.TimeoutExpired):
+            exists = False
+        if not exists:
+            print('error: OpenCode session not found on {}: {}'.format(attach, session_id),
+                  file=sys.stderr)
+            return EXIT_DELIVERY_FAILED
     argv = [
-        'opencode', 'run', '--attach', attach, '--session', session_id,
+        'opencode', 'run', server_flag, attach, '--session', session_id,
         '--agent', 'build' if write else 'plan', '--format', 'default',
     ]
-    if cwd:
+    if cwd and '--dir' in flags:
         argv.extend(('--dir', cwd))
     if model:
+        if effort and '--variant' not in flags:
+            model = '{}#{}'.format(model, effort)
         argv.extend(('-m', model))
-    if effort:
+    if effort and '--variant' in flags:
         argv.extend(('--variant', effort))
+    elif effort and not model:
+        print('error: --effort needs --model with this OpenCode version', file=sys.stderr)
+        return EXIT_DELIVERY_FAILED
     argv.append(message)
     try:
         completed = subprocess.run(
             argv, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False,
-            timeout=timeout,
+            timeout=timeout, cwd=cwd or None,
         )
     except subprocess.TimeoutExpired:
         print('error: no reply within {} seconds'.format(timeout), file=sys.stderr)
@@ -256,7 +293,7 @@ def send_opencode(session_id, message, response_path, attach, cwd, write=False,
     sys.stdout.write(text)
     sys.stdout.flush()
     if completed.returncode != 0:
-        print('error: opencode run --attach exited {}'.format(completed.returncode), file=sys.stderr)
+        print('error: opencode run {} exited {}'.format(server_flag, completed.returncode), file=sys.stderr)
         return EXIT_DELIVERY_FAILED
     if not text.strip():
         print('error: the session returned no reply text', file=sys.stderr)

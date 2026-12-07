@@ -7,7 +7,7 @@
     {
       "name": "agent-relay",
       "description": "Manage detached jobs from Claude Code or Codex through OpenCode, Codex CLI, Claude Code CLI, or Antigravity CLI backends, with durable status, collection, cancellation, and exact-session continuation.",
-      "version": "0.4.0",
+      "version": "0.4.1",
       "source": {
         "source": "local",
         "path": "./plugins/agent-relay"

@@ -107,8 +107,18 @@ import json
 import os
 import sys
 
+legacy = os.environ.get('FAKE_OC_LEGACY') == '1'
+if sys.argv[1:3] == ['run', '--help']:
+    print('  --attach string\n  --dir string\n  --variant string' if legacy else '  --session string\n  --auto')
+    sys.exit(0)
+if sys.argv[1:3] == ['session', 'export']:
+    if sys.argv[3] == 'ses_missing':
+        print('Session not found: ses_missing', file=sys.stderr)
+        sys.exit(1)
+    print(json.dumps({'info': {'id': sys.argv[3]}, 'messages': []}))
+    sys.exit(0)
 with open(os.environ['FAKE_OC_CAPTURE'], 'w', encoding='utf-8') as stream:
-    json.dump(sys.argv[1:], stream)
+    json.dump({'argv': sys.argv[1:], 'cwd': os.getcwd()}, stream)
 print('\x1b[1mreply from opencode\x1b[0m')
 '''
 
@@ -954,14 +964,40 @@ class CommandTests(Fixture):
     def test_opencode_send_attaches_to_running_server(self):
         completed = self.relay(
             'send', '--backend', 'opencode', '--session', 'ses_1',
-            '--attach', 'http://127.0.0.1:4096', '--wait', 'ping',
+            '--attach', 'http://127.0.0.1:4096', '--model', 'opencode/m', '--effort', 'high',
+            '--wait', 'ping',
         )
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertIn('reply from opencode', completed.stdout)
         self.assertNotIn('\x1b', completed.stdout)
-        argv = json.loads((self.root / 'oc.json').read_text(encoding='utf-8'))
-        self.assertEqual(argv[:5], ['run', '--attach', 'http://127.0.0.1:4096', '--session', 'ses_1'])
+        captured = json.loads((self.root / 'oc.json').read_text(encoding='utf-8'))
+        argv = captured['argv']
+        self.assertEqual(argv[:5], ['run', '--server', 'http://127.0.0.1:4096', '--session', 'ses_1'])
         self.assertIn('plan', argv)
+        self.assertEqual(argv[argv.index('-m') + 1], 'opencode/m#high')
+        self.assertNotIn('--dir', argv)
+        self.assertNotIn('--variant', argv)
+
+    def test_opencode_send_uses_legacy_flags_when_the_cli_lists_them(self):
+        completed = self.relay(
+            'send', '--backend', 'opencode', '--session', 'ses_1',
+            '--attach', 'http://127.0.0.1:4096', '--model', 'opencode/m', '--effort', 'high',
+            '--wait', 'ping', extra_env={'FAKE_OC_LEGACY': '1'},
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        argv = json.loads((self.root / 'oc.json').read_text(encoding='utf-8'))['argv']
+        self.assertEqual(argv[:5], ['run', '--attach', 'http://127.0.0.1:4096', '--session', 'ses_1'])
+        self.assertEqual(argv[argv.index('-m') + 1], 'opencode/m')
+        self.assertEqual(argv[argv.index('--variant') + 1], 'high')
+
+    def test_opencode_send_refuses_a_session_the_server_does_not_have(self):
+        completed = self.relay(
+            'send', '--backend', 'opencode', '--session', 'ses_missing',
+            '--attach', 'http://127.0.0.1:4096', '--wait', 'ping',
+        )
+        self.assertNotEqual(completed.returncode, 0)
+        self.assertIn('session not found', completed.stderr)
+        self.assertFalse((self.root / 'oc.json').exists())
 
     def test_resume_session_runs_headless_codex_turn_in_recorded_workspace(self):
         completed = self.relay(

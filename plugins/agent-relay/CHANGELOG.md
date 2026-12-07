@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1 — 2026-12-07
+
+- The OpenCode backend works with OpenCode 2, whose `opencode run` no longer accepts `--dir`, `--variant`, `--attach`, or `--dangerously-skip-permissions`. The wrapper reads the installed CLI's `run --help` and keeps the older flags where they are still listed. On OpenCode 2 it runs `opencode` in the job's directory, passes effort as `provider/model#variant` (so `--effort` needs `--model`), and maps `OC_SKIP_PERMISSIONS=1` to `--auto`. `send` connects with `--server`. Model shortcuts resolve against the full `opencode models` listing. The completion reason and model are read through `opencode session export` when OpenCode's old message table is absent. `--zen` or `--go` without `--model` now refuses on OpenCode 2, because its `debug config` no longer reports a default model; pass `--model`.
+- On OpenCode 2, `opencode run --session ID` creates a session that does not exist, so a resume, a retry, `--resume-latest`, and `send` now first check that the session exists and fail instead of continuing in a new, empty session.
+- Live check on 2026-12-06 with OpenCode 2.4.5 and a free Zen model: a read-only run completed with its session and finish reason recorded, a job resume continued the same session, and an external resume of an unknown session was refused without creating one. `send` against OpenCode 2 and every OpenCode 1 path are covered by fixture tests only.
+
 ## 0.4.0 — 2026-12-06
 
 - Add the Antigravity backend, setup check, launcher, and host surfaces. A 2026-12-06 subscription-route live check verified fresh and resumed read-only write denials, an authorized edit, permission reset, conversation continuity, cancellation, collection, and read-only Git from a subdirectory. Saved user allow rules, hooks, route attribution and the `api` route, `/tmp` handling when `TMPDIR` points elsewhere, launch from a Codex host, and external `resume --session` remain unverified. Read-only jobs load the user's MCP servers and plugins; plan mode's handling of their tools is unverified.

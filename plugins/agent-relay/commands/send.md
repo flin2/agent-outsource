@@ -17,7 +17,7 @@ RELAY_TASK_EOF
 Use `send` for a session open in a terminal. Use `resume --session` for a session known to be closed. If the session line shows hours without activity, ask the person whether it is still open before relying on `send`.
 
 - Codex: the relay runs `codex queue --thread <id>`, then reads the session's rollout until the turn that took the message finishes, and records that turn's last agent message. The turn runs with the live session's own model, sandbox, and approval policy, so `--model`, `--effort`, and `--write` are rejected. Cancelling the job stops the wait but does not withdraw a message already queued.
-- OpenCode: the relay runs `opencode run --attach <url> --session <id>`. This needs a server the person started with a known port, such as `opencode --port 4096`. The `plan` agent is used unless `--write` is authorized.
+- OpenCode: the relay runs `opencode run --attach <url> --session <id>` (`--server <url>` on OpenCode 2, after checking that the server has the session). This needs a server the person started with a known port, such as `opencode --port 4096`. The `plan` agent is used unless `--write` is authorized.
 - Antigravity: not supported. Use `resume --session` for a closed Antigravity conversation.
 - Claude: not supported. Claude Code has no command for putting a message into a running interactive session. Use `resume --session` for a closed Claude session instead.
 

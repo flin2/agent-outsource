@@ -54,7 +54,7 @@ python3 "<plugin-root>/scripts/relay-job.py" run --backend opencode --route sub 
 | `--route` (`sub` or `api`) | Required | Rejected | Optional; chosen automatically when omitted | Optional; defaults to `sub` |
 | `--zen`, `--go` | Only with `--route sub` | Rejected | Rejected | Rejected |
 | `--model` | An alias or a full provider/model ID | Maps to the Codex model control | Passed verbatim | Passed verbatim |
-| `--effort` | Passed as the OpenCode variant | Maps to the Codex reasoning-effort control | `low`, `medium`, `high`, `xhigh`, or `max` | `low`, `medium`, `high`, `xhigh`, or `max`, passed verbatim |
+| `--effort` | Passed as the OpenCode variant (`provider/model#variant` on OpenCode 2, which needs `--model`) | Maps to the Codex reasoning-effort control | `low`, `medium`, `high`, `xhigh`, or `max` | `low`, `medium`, `high`, `xhigh`, or `max`, passed verbatim |
 | `--service-tier` | Rejected | Optional | Rejected | Rejected |
 | `--network` | Rejected | Only with `--write` | Rejected | Rejected |
 
@@ -189,7 +189,7 @@ If the session line shows hours without activity, ask the person whether it is s
 `send` delivers a message to a session that is open in a terminal and records the reply as the job result, without a second writer. Each session can have one open send job.
 
 - **Codex** uses `codex queue --thread <id>`; the next subsection covers it.
-- **OpenCode** uses `opencode run --attach <url> --session <id>` against a server started with a known port. `--attach` is required.
+- **OpenCode** uses `opencode run --attach <url> --session <id>` (`--server <url>` on OpenCode 2) against a server started with a known port. `--attach` is required. On OpenCode 2 the relay first checks that the server has the session, because `opencode run` would otherwise start a new one.
 - **Claude** is rejected, because Claude Code has no command for messaging a running interactive session.
 - **Antigravity** is also unsupported; use `resume --session` for a closed conversation.
 

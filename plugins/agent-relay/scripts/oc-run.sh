@@ -46,7 +46,7 @@ EOF
     cat <<EOF
 
 Effort:
-    --effort V         pass V to opencode run --variant
+    --effort V         select model variant V (opencode run --variant, or provider/model#V on OpenCode 2)
 
 Working directory:
     --dir PATH         set OpenCode's working directory (default: current directory)
@@ -64,7 +64,7 @@ Output:
     --quiet            strip ANSI decorations and collapse repeated blank lines
 
 Permissions:
-    OC_SKIP_PERMISSIONS=1 opts into --dangerously-skip-permissions; it is off by default.
+    OC_SKIP_PERMISSIONS=1 opts into --dangerously-skip-permissions (--auto on OpenCode 2); it is off by default.
     Prefer allow-listing needed external paths in OpenCode's permission.external_directory config.
 
 Managed execution:
@@ -91,6 +91,13 @@ Examples:
     oc-sub --model kimi --write "implement the requested change"
 EOF
     fi
+}
+
+# OpenCode 2 changed `opencode run`: the working directory comes from the process, the effort variant is a `#variant` suffix on the model, `--auto` replaces `--dangerously-skip-permissions`, and `--session` creates a session that does not exist. The wrapper reads the installed CLI's `run --help` once and uses the older flags only where that CLI still lists them.
+oc_run_help=""
+
+oc_run_has_flag() {
+    printf '%s\n' "$oc_run_help" | grep -qE -- "(^|[[:space:],])$1([[:space:],=]|\$)"
 }
 
 oc_resolve_model() {
@@ -186,7 +193,7 @@ oc_wrapper_main() {
     local task_file="" read_stdin=0 quiet=0 title="" title_set=0
     local resume_latest=0 session_id="" sources=0 model="" sid=""
     local resuming=0 run_title="" run_started_ms="" can_guess=0
-    local cfg_model="" session_id_out="" rc=0
+    local cfg_model="" session_id_out="" rc=0 run_model=""
     local -a resume=() msg=() args=()
     local known_session=""
 
@@ -239,6 +246,8 @@ oc_wrapper_main() {
     fi
 
     command -v opencode >/dev/null 2>&1 || { echo "error: opencode CLI not found on PATH" >&2; exit 1; }
+    dir="$(cd -- "$dir" 2>/dev/null && pwd)" || { echo "error: --dir is not a directory" >&2; exit 2; }
+    oc_run_help="$(opencode run --help 2>&1 || true)"
     if [ -n "$model_arg" ]; then
         model="$(oc_resolve_model "$backend_kind" "$prefix" "$model_arg")" || exit 2
     fi
@@ -266,11 +275,30 @@ oc_wrapper_main() {
         fi
     fi
 
+    # OpenCode 2 creates a missing --session instead of failing, which would turn a continuation into a fresh session with no context.
+    if [ -n "$known_session" ] && ! oc_run_has_flag --dir \
+        && ! opencode session export "$known_session" >/dev/null 2>&1; then
+        echo "error: OpenCode session not found: $known_session" >&2
+        exit 2
+    fi
+
     [ "${#resume[@]}" -gt 0 ] && resuming=1
-    args=(run --agent "$agent" --format "$fmt" --dir "$dir")
-    [ -n "$model" ] && args+=(-m "$model")
-    [ "${OC_SKIP_PERMISSIONS:-0}" = "1" ] && args+=(--dangerously-skip-permissions)
-    [ -n "$variant" ] && args+=(--variant "$variant")
+    args=(run --agent "$agent" --format "$fmt")
+    oc_run_has_flag --dir && args+=(--dir "$dir")
+    run_model="$model"
+    if [ -n "$variant" ] && ! oc_run_has_flag --variant; then
+        [ -n "$model" ] || { echo "error: --effort needs --model with this OpenCode version, which sets the variant as provider/model#variant" >&2; exit 2; }
+        run_model="$model#$variant"
+    fi
+    [ -n "$run_model" ] && args+=(-m "$run_model")
+    if [ "${OC_SKIP_PERMISSIONS:-0}" = "1" ]; then
+        if oc_run_has_flag --dangerously-skip-permissions; then
+            args+=(--dangerously-skip-permissions)
+        else
+            args+=(--auto)
+        fi
+    fi
+    [ -n "$variant" ] && oc_run_has_flag --variant && args+=(--variant "$variant")
     [ "${#resume[@]}" -gt 0 ] && args+=("${resume[@]}")
 
     if [ "$title_set" -eq 1 ]; then
@@ -285,6 +313,7 @@ oc_wrapper_main() {
     args+=("${msg[@]}")
 
     run_started_ms="$(python3 -c 'import time; print(int(time.time() * 1000))' 2>/dev/null || echo 0)"
+    cd -- "$dir" || exit 2
     oc_run_single "${args[@]}"
     rc="$OC_RC"
 

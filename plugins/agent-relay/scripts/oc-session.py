@@ -212,8 +212,9 @@ def cmd_resolve_latest(args):
 
 
 def _last_assistant_message(args):
-    # Return the session's most recent assistant message, read straight from opencode's
-    # local store (opencode exposes no CLI for message internals), or None.
+    # Return the session's most recent assistant message, or None. OpenCode 1 exposes no
+    # CLI for message internals, so its local store is read directly; OpenCode 2 replaced
+    # that schema and provides `opencode session export`.
     #
     # Best-effort and conservative: any uncertainty — no sqlite3, no db, the session
     # is not found, the schema differs, or a row is unreadable — yields None.
@@ -222,6 +223,33 @@ def _last_assistant_message(args):
     sid = args.session or _latest_session_id_for_dir(real_target)
     if not sid:
         return None
+    return _stored_last_assistant(sid) or _exported_last_assistant(sid, real_target)
+
+
+def _exported_last_assistant(sid, cwd):
+    # Capture through a file for the same reason as _list_sessions.
+    try:
+        with tempfile.TemporaryFile('w+') as fh:
+            subprocess.run(
+                ['opencode', 'session', 'export', sid],
+                cwd=cwd, stdout=fh, stderr=subprocess.DEVNULL, timeout=20, check=True,
+            )
+            fh.seek(0)
+            data = json.load(fh)
+    except (subprocess.CalledProcessError, FileNotFoundError, subprocess.TimeoutExpired,
+            OSError, json.JSONDecodeError):
+        return None
+    messages = data.get('messages') if isinstance(data, dict) else None
+    if not isinstance(messages, list):
+        return None
+    for item in reversed(messages):
+        info = item.get('info', item) if isinstance(item, dict) else None
+        if isinstance(info, dict) and 'assistant' in (info.get('role'), info.get('type')):
+            return info
+    return None
+
+
+def _stored_last_assistant(sid):
     db = _opencode_db_path()
     if not db:
         return None
@@ -275,6 +303,9 @@ def cmd_last_model(args):
     if not msg:
         return 1
     provider, model = msg.get('providerID'), msg.get('modelID')
+    nested = msg.get('model')
+    if not provider and isinstance(nested, dict):
+        provider, model = nested.get('providerID'), nested.get('id')
     if not (isinstance(provider, str) and provider and isinstance(model, str) and model):
         return 1
     sys.stdout.write(f'{provider}/{model}')

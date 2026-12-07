@@ -121,7 +121,9 @@ class LifecycleTests(unittest.TestCase):
         opencode.write_text(
             '#!/usr/bin/env python3\n'
             'import json, os, sys\n'
-            'if len(sys.argv) > 1 and sys.argv[1] == "run":\n'
+            'if sys.argv[1:3] == ["run", "--help"]:\n'
+            '  pass\n'
+            'elif len(sys.argv) > 1 and sys.argv[1] == "run":\n'
             '  open(os.environ["CAPTURE"], "w").write(json.dumps(sys.argv[1:]))\n'
             '  print("TASK:" + sys.argv[-1])\n'
             'elif len(sys.argv) > 1 and sys.argv[1] == "session":\n'
@@ -2061,6 +2063,7 @@ print('state={} group_members={} proc_self={} pid={} proc_pid_matches={}'.format
         opencode = bin_dir / 'opencode'
         opencode.write_text(
             '#!/bin/sh\n'
+            'if [ "${1:-}" = "run" ] && [ "${2:-}" = "--help" ]; then exit 0; fi\n'
             'if [ "${1:-}" = "run" ]; then pgid="$(ps -o pgid= -p $$ | tr -d " ")"; echo "$$ $pgid" > "$RELAY_TEST_BACKEND_PID"; sleep 60; exit 0; fi\n'
             'if [ "${1:-}" = "session" ]; then echo "[]"; exit 0; fi\n'
             'exit 0\n'

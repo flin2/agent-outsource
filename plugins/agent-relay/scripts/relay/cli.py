@@ -1201,7 +1201,7 @@ Codex send is running and the queue has accepted the original message. This incl
 messages a turn has already taken. Set --state-dir to the original job's state root.
 The follow-up creates no job and collects no reply.
 
-OpenCode send uses opencode run --attach URL. Claude Code and Antigravity have no such command.
+OpenCode send uses opencode run --attach URL (--server URL on OpenCode 2). Claude Code and Antigravity have no such command.
 
 All four backends use the shared detached lifecycle.'''.rstrip())
 

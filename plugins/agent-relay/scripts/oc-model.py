@@ -8,7 +8,7 @@ Resolution order (first match wins):
   1. a full id (it contains a `/`) is used as-is;
   2. a shortcut defined in the user's config file, for this backend;
   3. a built-in model-family shortcut, resolved to the NEWEST version of that family that
-     `opencode models <provider>` lists right now (e.g. `glm` -> the highest `glm-X.Y`);
+     `opencode models` lists under the provider right now (e.g. `glm` -> the highest `glm-X.Y`);
   4. a built-in fixed shortcut (an explicitly versioned or legacy name);
   5. anything else is a bare model name, prefixed with the active provider.
 
@@ -100,9 +100,10 @@ def _config_aliases(backend):
 
 def _catalog(provider):
     try:
-        out = subprocess.run(['opencode', 'models', provider], capture_output=True, text=True, timeout=120)
+        # OpenCode 2 takes no provider argument, so list every model and filter by prefix.
+        out = subprocess.run(['opencode', 'models'], capture_output=True, text=True, timeout=120)
     except (OSError, subprocess.TimeoutExpired) as e:
-        _fail(f'cannot list models with `opencode models {provider}`: {e}')
+        _fail(f'cannot list models with `opencode models`: {e}')
     prefix = provider + '/'
     return [line.strip()[len(prefix):] for line in out.stdout.splitlines() if line.strip().startswith(prefix)]
 
@@ -115,7 +116,7 @@ def _newest(provider, pattern, alias):
         if m:
             found.append((tuple(int(p) for p in m.group(1).split('.')), name))
     if not found:
-        _fail(f'no model for shortcut "{alias}" in `opencode models {provider}` '
+        _fail(f'no model for shortcut "{alias}" under {provider}/ in `opencode models` '
               f'(is the provider connected?); pass a full provider/model id, '
               f'or map "{alias}" in {_config_path()}')
     return max(found)[1]
