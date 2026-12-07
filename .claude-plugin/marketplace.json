@@ -4,14 +4,14 @@
     "name": "Feng Lin"
   },
   "metadata": {
-    "description": "Manage detached jobs from Claude Code or Codex through OpenCode, Codex CLI, or Claude Code CLI backends, with durable status, collection, cancellation, and exact-session continuation.",
-    "version": "0.3.0"
+    "description": "Manage detached jobs from Claude Code or Codex through OpenCode, Codex CLI, Claude Code CLI, or Antigravity CLI backends, with durable status, collection, cancellation, and exact-session continuation.",
+    "version": "0.4.0"
   },
   "plugins": [
     {
       "name": "agent-relay",
-      "description": "Manage detached jobs from Claude Code or Codex through OpenCode, Codex CLI, or Claude Code CLI backends, with durable status, collection, cancellation, and exact-session continuation.",
-      "version": "0.3.0",
+      "description": "Manage detached jobs from Claude Code or Codex through OpenCode, Codex CLI, Claude Code CLI, or Antigravity CLI backends, with durable status, collection, cancellation, and exact-session continuation.",
+      "version": "0.4.0",
       "author": {
         "name": "Feng Lin"
       },

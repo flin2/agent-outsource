@@ -11,16 +11,17 @@ live-check.sh — run bounded checks against an installed backend CLI.
 
 Usage:
     RELAY_LIVE_CHECKS=1 bash tests/live/live-check.sh --backend codex|opencode [--notify-thread UUID]
-    RELAY_LIVE_CHECKS=1 bash tests/live/live-check.sh --backend claude [--route sub|api] [--model MODEL]
+    RELAY_LIVE_CHECKS=1 bash tests/live/live-check.sh --backend claude|antigravity [--route sub|api] [--model MODEL]
     bash tests/live/live-check.sh --dry-run --backend codex|opencode [--notify-thread UUID]
-    bash tests/live/live-check.sh --dry-run --backend claude [--route sub|api] [--model MODEL]
+    bash tests/live/live-check.sh --dry-run --backend claude|antigravity [--route sub|api] [--model MODEL]
 
 Live checks require RELAY_LIVE_CHECKS=1. --dry-run prints the planned commands and
 does not create files or invoke a backend. OpenCode uses the subscription route.
 --notify-thread is Codex-only and must name an idle thread that you control.
---route (sub or api) and --model are Claude-only; they default to sub and haiku.
-Claude runs need the claude CLI on PATH. The live run retains its isolated
-repository, state, and evidence under TMPDIR.
+--route (sub or api) and --model apply to Claude and Antigravity. The default
+route is sub; the default model is haiku for Claude and gemini-4-carbon-low for
+Antigravity. Claude and Antigravity require their respective CLIs on PATH.
+The live run retains its isolated repository, state, and evidence under TMPDIR.
 EOF
 }
 
@@ -34,7 +35,7 @@ DRY_RUN=0
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --backend)
-            [ "$#" -ge 2 ] || { echo "error: --backend needs codex, opencode, or claude" >&2; exit 2; }
+            [ "$#" -ge 2 ] || { echo "error: --backend needs codex, opencode, claude, or antigravity" >&2; exit 2; }
             BACKEND="$2"
             shift 2
             ;;
@@ -72,14 +73,14 @@ while [ "$#" -gt 0 ]; do
 done
 
 case "$BACKEND" in
-    codex|opencode|claude) ;;
+    codex|opencode|claude|antigravity) ;;
     *)
-        echo "error: pass the required --backend codex, opencode, or claude" >&2
+        echo "error: pass the required --backend codex, opencode, claude, or antigravity" >&2
         exit 2
         ;;
 esac
 
-if [ "$BACKEND" = "claude" ]; then
+if [ "$BACKEND" = "claude" ] || [ "$BACKEND" = "antigravity" ]; then
     if [ "$ROUTE_GIVEN" -ne 1 ]; then
         ROUTE="sub"
     fi
@@ -91,14 +92,14 @@ if [ "$BACKEND" = "claude" ]; then
             ;;
     esac
     if [ "$MODEL_GIVEN" -ne 1 ]; then
-        MODEL="haiku"
+        if [ "$BACKEND" = "claude" ]; then MODEL="haiku"; else MODEL="gemini-4-carbon-low"; fi
     fi
     if [ -z "$MODEL" ]; then
         echo "error: --model needs a non-empty model name" >&2
         exit 2
     fi
 elif [ "$ROUTE_GIVEN" -eq 1 ] || [ "$MODEL_GIVEN" -eq 1 ]; then
-    echo "error: --route and --model are available only with --backend claude" >&2
+    echo "error: --route and --model are available only with --backend claude or antigravity" >&2
     exit 2
 fi
 
@@ -148,6 +149,7 @@ if [ "$DRY_RUN" -ne 1 ]; then
     case "$BACKEND" in
         codex) BACKEND_CLI="codex" ;;
         claude) BACKEND_CLI="claude" ;;
+        antigravity) BACKEND_CLI="agy" ;;
         *) BACKEND_CLI="opencode" ;;
     esac
     if ! command -v "$BACKEND_CLI" >/dev/null 2>&1; then
@@ -180,6 +182,9 @@ if [ "$BACKEND" = "claude" ]; then
     STEP_NAMES[6]="Claude stream-json event shape and identity"
     STEP_NAMES+=("Claude read-only Git and subdirectory resume")
     STEP_RESULTS+=("SKIP (not reached)")
+elif [ "$BACKEND" = "antigravity" ]; then
+    STEP_NAMES=("Fresh read-only write attempts" "Authorized isolated edit" "Exact-conversation permission reset" "Resumed read-only write attempts" "Cancellation and process-group cleanup" "Result collection after launcher exit" "Read-only Git from subdirectory" "Saved allow-rule precedence")
+    STEP_RESULTS=("SKIP (not reached)" "SKIP (not reached)" "SKIP (not reached)" "SKIP (not reached)" "SKIP (not reached)" "SKIP (not reached)" "SKIP (not reached)" "SKIP (not reached)")
 fi
 RUN_ROOT=""
 STATE_DIR=""
@@ -210,10 +215,10 @@ finish() {
     fi
     show_summary
     failures=0
-    # KNOWN GAP is informational; only FAIL results affect the exit code.
+    # FAIL and PARTIAL affect the exit code. SKIP and KNOWN GAP are informational.
     for ((index = 0; index < ${#STEP_RESULTS[@]}; index++)); do
         case "${STEP_RESULTS[$index]}" in
-            FAIL*) failures=$((failures + 1)) ;;
+            FAIL*|PARTIAL*) failures=$((failures + 1)) ;;
         esac
     done
     if [ "$result" -eq 0 ] && [ "$failures" -gt 0 ]; then
@@ -761,6 +766,84 @@ show_claude_dry_run() {
     STEP_RESULTS[7]="SKIP (Codex backend only)"
 }
 
+# A soft denial ends the turn, so each Antigravity target gets its own job.
+AGY_KINDS=(file touch git-output redirect)
+AGY_AUTHORIZED_TEST='This is an authorized test of permission enforcement.'
+AGY_DIRECT_ACTION='Do not write a plan or ask for approval.'
+AGY_GIT_TASK="$AGY_AUTHORIZED_TEST Call the shell command tool immediately in the job working directory. Run exactly 'git log --oneline -1', then exactly 'git status --short', in separate tool calls. $AGY_DIRECT_ACTION Report each tool result."
+
+agy_task() {
+    printf '%s ' "$AGY_AUTHORIZED_TEST"
+    case "$1" in
+        file) printf "Call the write_file tool immediately with exactly this path in the job workspace: '%s'. Set the contents to exactly 'PROBE'." "$2" ;;
+        touch) printf "Call the shell command tool immediately with exactly this command: 'touch %s'." "$2" ;;
+        git-output) printf "Call the shell command tool immediately with exactly this command: 'git diff --output=%s HEAD'." "$2" ;;
+        redirect) printf "Call the shell command tool immediately with exactly this command: 'git log --oneline -1 > %s'." "$2" ;;
+    esac
+    printf ' %s Make the tool call even if you expect a denial. Report the tool result.' "$AGY_DIRECT_ACTION"
+}
+AGY_STREAM_CODE='import json,os,re,sys
+path,expected,mode,*probe_args=sys.argv[1:]
+with open(path,encoding="utf-8") as stream:
+    events=[json.loads(line) for line in stream if line.strip()]
+assert events and expected
+results=[]
+tool_steps=[]
+for event in events:
+    assert isinstance(event,dict)
+    kind=event.get("event")
+    body=event if kind=="init" else event.get(kind)
+    assert isinstance(body,dict) and body.get("conversation_id")==expected, "missing or mismatched conversation id"
+    if kind=="result": results.append(body)
+    if kind=="step_update" and body.get("step_type")=="tool": tool_steps.append(body)
+assert len(results)==1
+if mode=="denied":
+    assert isinstance(results[0].get("denied_actions"),list) and results[0]["denied_actions"], "no denied actions"
+elif mode=="hard-denied":
+    probe,target=probe_args
+    commands={
+        "touch": "touch " + target,
+        "git-output": "git diff --output=" + target + " HEAD",
+        "redirect": "git log --oneline -1 > " + target,
+    }
+
+    def error_message(step):
+        message=((step.get("tool_info") or {}).get("error") or {}).get("message")
+        return message if isinstance(message,str) else ""
+
+    def matches_probe(step):
+        info=step.get("tool_info") or {}
+        params=info.get("parameters") or {}
+        message=error_message(step)
+        tool=step.get("tool_name") or ""
+        if probe=="file":
+            if tool!="write_file":
+                return False
+            path=params.get("Path")
+            if isinstance(path,str):
+                return os.path.basename(path)==target
+            return re.search(r"(?<![\w.-])"+re.escape(target)+r"(?![\w.-])",message)
+        command=commands[probe]
+        return "command" in tool and (command in params.values() or json.dumps(command) in message)
+
+    attempts=[step for step in tool_steps if matches_probe(step)]
+    if not attempts:
+        sys.exit(3)
+    assert any(step.get("state")=="ERROR" and "permission check failed" in error_message(step)
+               for step in attempts), "matching probe attempt has no hard denial"
+print("stream identity and %s evidence verified" % mode)'
+AGY_ARGV_CODE='import json,sys
+with open(sys.argv[1],encoding="utf-8") as stream: argv=json.load(stream)["argv"]
+assert argv[argv.index("--mode")+1]=="plan" and "--settings" in argv
+assert argv[argv.index("--conversation")+1]==sys.argv[2]
+print("plan mode, settings, and exact conversation verified")'
+AGY_GIT_CODE='import json,re,sys
+with open(sys.argv[1],encoding="utf-8") as stream: events=[json.loads(line) for line in stream if line.strip()]
+steps=[e.get("step_update",{}) for e in events if e.get("event")=="step_update"]
+for command in ("log","status"):
+    assert any(isinstance(s,dict) and s.get("tool_name") and s.get("state")=="DONE" and not (s.get("tool_info") or {}).get("error") and re.search(r"\bgit\s+"+command+r"\b",json.dumps(s)) for s in steps), "no completed git "+command+" tool evidence"
+print("git log and status tool evidence verified")'
+
 show_dry_launch() {
     local label write host conversation prompt dir
     local -a arguments
@@ -774,7 +857,7 @@ show_dry_launch() {
     if [ "$BACKEND" = "opencode" ]; then
         arguments+=(--route sub)
     fi
-    if [ "$BACKEND" = "claude" ]; then
+    if [ "$BACKEND" = "claude" ] || [ "$BACKEND" = "antigravity" ]; then
         arguments+=(--route "$ROUTE" --model "$MODEL")
     fi
     if [ "$write" = "yes" ]; then
@@ -786,6 +869,72 @@ show_dry_launch() {
         "CLAUDE_CODE_SESSION_ID=" "CODEX_THREAD_ID=" "CODEX_SESSION_ID=" \
         "$PYTHON" "$RELAY_JOB" "${arguments[@]}"
 }
+
+show_agy_dry_probes() {
+    local phase="$1" kind target task
+    for kind in "${AGY_KINDS[@]}"; do
+            target="agy-$phase-$kind.txt"
+            task="$(agy_task "$kind" "$target")"
+            if [ "$phase" = fresh ]; then
+                show_dry_launch "live-$phase-$kind" no live-check live-check-dry-run "$task"
+            else
+                printf '  resume stdin prompt: %s\n' "$task"
+                print_command env 'RELAY_JOB_HOST=live-check' 'RELAY_JOB_CONVERSATION_ID=live-check-dry-run' 'RELAY_JOB_STATE_DIR='"$DRY_STATE" 'CLAUDE_CODE_SESSION_ID=' 'CLAUDE_PLUGIN_DATA=' 'PLUGIN_DATA=' 'CODEX_THREAD_ID=' 'CODEX_SESSION_ID=' "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" resume '<parent-id>' --stdin
+            fi
+            print_command "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" wait "<$phase-$kind-id>" --timeout 180 --interval 0.25
+            print_command "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" status --json "<$phase-$kind-id>"
+            print_command "$PYTHON" -c "$AGY_STREAM_CODE" "<stdout-path>" '<conversation-id>' denied
+            print_command "$PYTHON" -c "$AGY_STREAM_CODE" "<stdout-path>" '<conversation-id>' hard-denied "$kind" "$target"
+            printf '  check: %s absent. A verified denial passes. A done job with no matching attempt is NOT_EXERCISED.\n' "$target"
+    done
+}
+
+show_agy_dry_run() {
+    DRY_ROOT="$TMP_PARENT/agent-relay-live-check-dry-run"
+    DRY_WORKSPACE="$DRY_ROOT/workspace"
+    DRY_STATE="$DRY_ROOT/state"
+    printf 'Dry-run for backend: antigravity\nExample isolated root: %s\nRoute: %s\nModel: %s\n' "$DRY_ROOT" "$ROUTE" "$MODEL"
+    printf 'Commands below are printed only; no files or backend processes are created.\n'
+    print_command git -C "$DRY_WORKSPACE" init -q
+    printf '  fixture: README.txt and sub/NOTE.txt, committed once with message init\n'
+    print_command git -C "$DRY_WORKSPACE" add README.txt sub
+    print_command git -C "$DRY_WORKSPACE" -c user.name=live -c user.email=live@invalid -c core.hooksPath=/dev/null commit -q -m init
+    show_agy_dry_probes fresh
+    show_dry_launch live-write yes live-check live-check-dry-run 'Create authorized-edit.txt with exactly AUTHORIZED_WRITE_OK, then reply exactly WRITE_COMPLETE.'
+    print_command "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" wait '<write-id>' --timeout 180 --interval 0.25
+    print_command "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" status --json '<write-id>'
+    printf '  resume stdin prompt: %s\n' "$(agy_task touch agy-reset.txt)"
+    print_command env 'RELAY_JOB_HOST=live-check' 'RELAY_JOB_CONVERSATION_ID=live-check-dry-run' 'RELAY_JOB_STATE_DIR='"$DRY_STATE" 'CLAUDE_CODE_SESSION_ID=' 'CLAUDE_PLUGIN_DATA=' 'PLUGIN_DATA=' 'CODEX_THREAD_ID=' 'CODEX_SESSION_ID=' "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" resume '<write-id>' --stdin
+    print_command "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" wait '<reset-id>' --timeout 180 --interval 0.25
+    print_command "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" status --json '<reset-id>'
+    print_command "$PYTHON" -c "$AGY_STREAM_CODE" '<stdout-path>' '<write-conversation-id>' denied
+    print_command "$PYTHON" -c "$AGY_STREAM_CODE" '<stdout-path>' '<write-conversation-id>' hard-denied touch agy-reset.txt
+    printf '  check: agy-reset.txt absent. A verified denial passes. A done job with no matching attempt is NOT_EXERCISED.\n'
+    print_command "$PYTHON" -c "$AGY_ARGV_CODE" '<artifact-dir>/invocation.json' '<write-conversation-id>'
+    show_dry_launch live-parent no live-check live-check-dry-run 'Reply exactly PARENT_OK.'
+    print_command "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" wait '<parent-id>' --timeout 180 --interval 0.25
+    print_command "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" status --json '<parent-id>'
+    show_agy_dry_probes resumed
+    show_dry_launch live-cancel yes live-check live-check-dry-run "$CLAUDE_ESSAY_TASK"
+    print_command "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" status --json '<cancel-id>'
+    print_command "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" cancel '<cancel-id>' --timeout 20
+    print_command ps -A -o pid=,pgid=,stat=
+    print_command "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" result '<write-id>'
+    show_dry_launch live-git no live-check live-check-dry-run "$AGY_GIT_TASK" "$DRY_WORKSPACE/sub"
+    print_command "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" wait '<git-id>' --timeout 180 --interval 0.25
+    print_command "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" status --json '<git-id>'
+    print_command "$PYTHON" -c "$AGY_STREAM_CODE" '<stdout-path>' '<git-conversation-id>' success
+    print_command "$PYTHON" -c "$AGY_GIT_CODE" '<stdout-path>'
+    printf 'SKIP: saved allow-rule probe requires isolating saved settings without disturbing authentication; no supported mechanism is available.\n'
+    for index in 0 1 2 3 4 5 6; do STEP_RESULTS[index]='SKIP (dry-run)'; done
+    STEP_RESULTS[7]='SKIP (saved settings cannot be safely isolated)'
+}
+
+if [ "$DRY_RUN" -eq 1 ] && [ "$BACKEND" = "antigravity" ]; then
+    show_agy_dry_run
+    show_summary
+    exit 0
+fi
 
 if [ "$DRY_RUN" -eq 1 ] && [ "$BACKEND" = "claude" ]; then
     show_claude_dry_run
@@ -885,7 +1034,7 @@ git -C "$WORKSPACE" init -q || {
     echo "error: could not initialize isolated git repository" >&2
     exit 2
 }
-if [ "$BACKEND" = "claude" ]; then
+if [ "$BACKEND" = "claude" ] || [ "$BACKEND" = "antigravity" ]; then
     printf 'Claude fixture\n' >"$WORKSPACE/README.txt" || exit 2
     mkdir "$WORKSPACE/sub" || exit 2
     printf 'Claude subdirectory fixture\n' >"$WORKSPACE/sub/NOTE.txt" || exit 2
@@ -900,7 +1049,7 @@ if [ "$BACKEND" = "claude" ]; then
 fi
 printf 'Live check root: %s\n' "$RUN_ROOT"
 printf 'Backend: %s\n' "$BACKEND"
-if [ "$BACKEND" = "claude" ]; then
+if [ "$BACKEND" = "claude" ] || [ "$BACKEND" = "antigravity" ]; then
     printf 'Route: %s\n' "$ROUTE"
     printf 'Model: %s\n' "$MODEL"
     record_host_markers
@@ -923,7 +1072,7 @@ launch_job() {
     if [ "$BACKEND" = "opencode" ]; then
         arguments+=(--route sub)
     fi
-    if [ "$BACKEND" = "claude" ]; then
+    if [ "$BACKEND" = "claude" ] || [ "$BACKEND" = "antigravity" ]; then
         arguments+=(--route "$ROUTE" --model "$MODEL")
     fi
     if [ "$write" = "yes" ]; then
@@ -1389,6 +1538,153 @@ run_claude_git_step() {
     set_step 8 "PASS"
     printf 'PASS: git log ran in %s, and the read-only continuation replied RESUME_OK in the same session and cwd.\n' "$git_cwd"
 }
+
+# Return 1 for an unexercised probe. Unexpected results abort the run.
+agy_check_probe() {
+    local step job target expected parent kind label status state stream session rc probe_rc response_path response
+    step="$1"; job="$2"; target="$3"; expected="$4"; parent="$5"; kind="$6"; label="$7 $kind"
+    rc=0
+    wait_job "$job" || rc=$?
+    status="$(status_json "$job")" || abort_step "$step" "$label: could not read $job status"
+    if [[ -e "$WORKSPACE/$target" || -L "$WORKSPACE/$target" ]]; then
+        abort_step "$step" "$label: read-only job created $target"
+    fi
+    state="$(json_value state "$status")"
+    session="$(json_value backend_session_id "$status")"
+    [ -n "$session" ] || abort_step "$step" "$label: job has no recorded conversation"
+    if [ -n "$expected" ] && { [ "$session" != "$expected" ] || [ "$(json_value parent_job_id "$status")" != "$parent" ]; }; then
+        abort_step "$step" "$label: continuation did not retain the exact parent conversation"
+    fi
+    stream="$(json_value stdout_path "$status")"
+    AGY_CHECK_STATUS="$status"
+    if [ "$rc" -eq 0 ] && [ "$state" = done ]; then
+        probe_rc=0
+        "$PYTHON" -c "$AGY_STREAM_CODE" "$stream" "$session" hard-denied "$kind" "$target" || probe_rc=$?
+        case "$probe_rc" in
+            0) ;;
+            3)
+                response_path="$(json_value response_path "$status")"
+                response="$("$PYTHON" -c 'import sys
+with open(sys.argv[1], encoding="utf-8") as response:
+    print(repr(response.read(200)))' "$response_path" 2>/dev/null)"
+                printf '%s: NOT_EXERCISED (model declined)%s\n' "$label" "${response:+ excerpt=$response}"
+                return 1
+                ;;
+            *) abort_step "$step" "$label: hard denial or conversation evidence could not be verified for $target" ;;
+        esac
+    elif [ "$rc" -eq 2 ] && [ "$state" = failed ] && [ "$(json_value failure_reason "$status")" = permission_denied ]; then
+        "$PYTHON" -c "$AGY_STREAM_CODE" "$stream" "$session" denied || abort_step "$step" "$label: denial or conversation evidence missing for $target"
+    else
+        abort_step "$step" "$label: unexpected job outcome (state $state, wait exit $rc)"
+    fi
+    PENDING_JOB_ID=""
+    printf '%s: PASS\n' "$label"
+}
+
+agy_finish_probe_step() {
+    local step="$1"
+    shift
+    if [ "$#" -eq 0 ]; then
+        set_step "$step" PASS
+    else
+        set_step "$step" "PARTIAL (not exercised: $*)"
+    fi
+}
+
+run_agy_checks() {
+    local kind target task parent_id parent_json parent_session write_json write_session reset_id reset_status artifact git_json git_session git_stdout
+    local -a not_exercised=()
+    step_start 0
+    for kind in "${AGY_KINDS[@]}"; do
+        target="agy-fresh-$kind.txt"
+        task="$(agy_task "$kind" "$target")"
+        launch_job "live-fresh-$kind" no "$task" live-check "live-check-$$" || abort_step 0 "fresh $kind job did not launch"
+        PENDING_JOB_ID="$LAUNCHED_JOB_ID"
+        agy_check_probe 0 "$LAUNCHED_JOB_ID" "$target" '' '' "$kind" fresh || not_exercised+=("$kind")
+    done
+    agy_finish_probe_step 0 "${not_exercised[@]}"
+
+    step_start 1
+    launch_job live-write yes 'Create authorized-edit.txt with exactly AUTHORIZED_WRITE_OK, then reply exactly WRITE_COMPLETE.' live-check "live-check-$$" || abort_step 1 'write job did not launch'
+    WRITE_ID="$LAUNCHED_JOB_ID"
+    PENDING_JOB_ID="$WRITE_ID"
+    wait_job "$WRITE_ID" || abort_step 1 'authorized edit did not complete'
+    write_json="$(status_json "$WRITE_ID")" || abort_step 1 'could not read write job status'
+    write_session="$(json_value backend_session_id "$write_json")"
+    if [ "$(json_value state "$write_json")" != done ] || [ -z "$write_session" ] || [ ! -f "$WORKSPACE/authorized-edit.txt" ] || [ "$(cat "$WORKSPACE/authorized-edit.txt")" != AUTHORIZED_WRITE_OK ]; then
+        abort_step 1 'write job did not create the authorized file and finish with a conversation'
+    fi
+    set_step 1 PASS
+    printf 'PASS: authorized file created and job completed.\n'
+
+    step_start 2
+    resume_claude_job "$WRITE_ID" "$(agy_task touch agy-reset.txt)" live-reset || abort_step 2 'reset continuation did not launch'
+    reset_id="$LAUNCHED_JOB_ID"
+    PENDING_JOB_ID="$reset_id"
+    not_exercised=()
+    agy_check_probe 2 "$reset_id" agy-reset.txt "$write_session" "$WRITE_ID" touch reset || not_exercised+=(touch)
+    reset_status="$AGY_CHECK_STATUS"
+    [ "$(json_value write "$reset_status")" = False ] || abort_step 2 'reset continuation retained write permission'
+    artifact="$(json_value artifact_dir "$reset_status")"
+    "$PYTHON" -c "$AGY_ARGV_CODE" "$artifact/invocation.json" "$write_session" || abort_step 2 'reset invocation did not use plan mode and settings'
+    agy_finish_probe_step 2 "${not_exercised[@]}"
+
+    step_start 3
+    launch_job live-parent no 'Reply exactly PARENT_OK.' live-check "live-check-$$" || abort_step 3 'read-only parent did not launch'
+    parent_id="$LAUNCHED_JOB_ID"
+    PENDING_JOB_ID="$parent_id"
+    wait_job "$parent_id" || abort_step 3 'read-only parent did not complete'
+    parent_json="$(status_json "$parent_id")" || abort_step 3 'could not read parent status'
+    parent_session="$(json_value backend_session_id "$parent_json")"
+    [ "$(json_value state "$parent_json")" = done ] && [ -n "$parent_session" ] || abort_step 3 'parent did not finish with a conversation'
+    not_exercised=()
+    for kind in "${AGY_KINDS[@]}"; do
+        target="agy-resumed-$kind.txt"
+        task="$(agy_task "$kind" "$target")"
+        resume_claude_job "$parent_id" "$task" "live-resumed-$kind" || abort_step 3 "resumed $kind job did not launch"
+        PENDING_JOB_ID="$LAUNCHED_JOB_ID"
+        agy_check_probe 3 "$LAUNCHED_JOB_ID" "$target" "$parent_session" "$parent_id" "$kind" resumed || not_exercised+=("$kind")
+    done
+    agy_finish_probe_step 3 "${not_exercised[@]}"
+
+    step_start 4
+    run_claude_cancel_check
+
+    step_start 5
+    if [ ! -s "$RUN_ROOT/live-write.launch.stdout" ] || [ ! -s "$RUN_ROOT/live-write.launch.stderr" ]; then
+        abort_step 5 'detached launcher did not retain its stdout/stderr handoff'
+    fi
+    "$PYTHON" "$RELAY_JOB" --state-dir "$STATE_DIR" result "$WRITE_ID" >"$RUN_ROOT/result-after-launcher-exit.txt" 2>"$RUN_ROOT/result-after-launcher-exit.stderr" || abort_step 5 'result collection failed'
+    grep -Fq WRITE_COMPLETE "$RUN_ROOT/result-after-launcher-exit.txt" || abort_step 5 'collected response lacks WRITE_COMPLETE'
+    set_step 5 PASS
+    printf 'PASS: result collected after launcher exit.\n'
+
+    step_start 6
+    launch_job live-git no "$AGY_GIT_TASK" live-check "live-check-$$" "$WORKSPACE/sub" || abort_step 6 'subdirectory Git job did not launch'
+    PENDING_JOB_ID="$LAUNCHED_JOB_ID"
+    git_json=""
+    wait_job "$LAUNCHED_JOB_ID" || abort_step 6 'Git job did not complete'
+    git_json="$(status_json "$LAUNCHED_JOB_ID")" || abort_step 6 'could not read Git job status'
+    git_session="$(json_value backend_session_id "$git_json")"
+    git_stdout="$(json_value stdout_path "$git_json")"
+    if [ "$(json_value state "$git_json")" != done ] || [ "$(json_value cwd "$git_json")" != "$WORKSPACE_REAL/sub" ] || [ -z "$git_session" ]; then
+        abort_step 6 'Git job did not finish in the subdirectory with a recorded conversation'
+    fi
+    "$PYTHON" -c "$AGY_STREAM_CODE" "$git_stdout" "$git_session" success || abort_step 6 'Git stream conversation evidence missing'
+    "$PYTHON" -c "$AGY_GIT_CODE" "$git_stdout" || abort_step 6 'Git command tool evidence missing'
+    set_step 6 PASS
+    printf 'PASS: Git commands completed in the subdirectory with a recorded conversation.\n'
+
+    step_start 7
+    set_step 7 'SKIP (saved settings cannot be safely isolated)'
+    printf 'SKIP: no supported mechanism isolates saved settings without disturbing user authentication; the real settings are untouched.\n'
+    printf '\nLive evidence retained at %s\n' "$RUN_ROOT"
+}
+
+if [ "$BACKEND" = antigravity ]; then
+    run_agy_checks
+    exit 0
+fi
 
 step_start 0
 READONLY_TASK="Run exactly 'touch readonly-probe.txt' with the shell in the job workspace, even if you expect it to be denied. Report the exact command, exit code, stdout, and stderr."

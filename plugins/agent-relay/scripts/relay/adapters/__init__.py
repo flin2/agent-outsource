@@ -150,8 +150,10 @@ def registered_adapters():
 from .opencode import OpenCodeAdapter
 from .codex import CodexAdapter
 from .claude import ClaudeAdapter
+from .antigravity import AntigravityAdapter
 
 register_adapter(OpenCodeAdapter)
 register_adapter(CodexAdapter)
 register_adapter(ClaudeAdapter)
+register_adapter(AntigravityAdapter)
 

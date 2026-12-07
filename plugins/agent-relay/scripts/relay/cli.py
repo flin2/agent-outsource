@@ -237,8 +237,8 @@ def _run_wait(job_id, db, inline=False, timeout=None, interval=0.25):
 
 
 def cmd_run(raw_args):
-    parser = _arg_parser('relay-job.py run', 'Launch a detached OpenCode, Codex, or Claude adapter job.')
-    parser.add_argument('--backend', required=True, choices=('opencode', 'codex', 'claude'))
+    parser = _arg_parser('relay-job.py run', 'Launch a detached OpenCode, Codex, Claude, or Antigravity adapter job.')
+    parser.add_argument('--backend', required=True, choices=('opencode', 'codex', 'claude', 'antigravity'))
     parser.add_argument('--route', choices=('sub', 'api'))
     parser.add_argument('--zen', action='store_true')
     parser.add_argument('--go', action='store_true')
@@ -262,8 +262,8 @@ def cmd_run(raw_args):
     network = _network(args.network, args.backend, args.write)
     if args.backend == 'codex' and (args.route or args.zen or args.go):
         raise ValueError('OpenCode-only flags --route, --zen, and --go cannot be used with --backend codex')
-    if args.backend == 'claude' and (args.zen or args.go):
-        raise ValueError('OpenCode-only flags --zen and --go cannot be used with --backend claude')
+    if args.backend in ('claude', 'antigravity') and (args.zen or args.go):
+        raise ValueError('OpenCode-only flags --zen and --go cannot be used with --backend {}'.format(args.backend))
     if args.zen and args.go:
         raise ValueError('choose only one of --zen or --go')
     gateway = 'go' if args.go else ('zen' if args.zen else None)
@@ -439,6 +439,11 @@ def _claim_refusal_detail(state_root, error):
 
 
 def _launch_job(root, job, task_text):
+    if job.get('backend') == 'antigravity':
+        if len(task_text.encode('utf-8')) > 100 * 1024:
+            raise ValueError('Antigravity task exceeds 100 KiB UTF-8 limit')
+        if job.get('route') == 'api' and not os.environ.get('GEMINI_API_KEY'):
+            raise ValueError('--route api requires GEMINI_API_KEY for Antigravity')
     try:
         return lifecycle.launch(root, job, task_text)
     except lifecycle.SessionClaimedError as exc:
@@ -460,7 +465,7 @@ def cmd_resume_external(raw_args):
         'Continue, headlessly, a backend session that relay did not start.',
     )
     parser.add_argument('--session', required=True)
-    parser.add_argument('--backend', required=True, choices=('opencode', 'codex', 'claude'))
+    parser.add_argument('--backend', required=True, choices=('opencode', 'codex', 'claude', 'antigravity'))
     parser.add_argument('--route', choices=('sub', 'api'))
     parser.add_argument('--zen', action='store_true')
     parser.add_argument('--go', action='store_true')
@@ -576,7 +581,7 @@ def cmd_send(raw_args):
     destination = parser.add_mutually_exclusive_group(required=True)
     destination.add_argument('--session')
     destination.add_argument('--follow-up', metavar='JOB')
-    parser.add_argument('--backend', choices=('opencode', 'codex', 'claude'))
+    parser.add_argument('--backend', choices=('opencode', 'codex', 'claude', 'antigravity'))
     parser.add_argument('--attach')
     parser.add_argument('--dir')
     parser.add_argument('--reply-timeout', type=float)
@@ -1160,12 +1165,12 @@ def _compat_write_meta(job_dir, job):
 
 
 def _print_help():
-    print('''relay-job.py — shared SQLite job manager for OpenCode, Codex, and Claude adapters.
+    print('''relay-job.py — shared SQLite job manager for OpenCode, Codex, Claude, and Antigravity adapters.
 
 Usage:
-    relay-job.py [--state-dir PATH] run --backend {opencode|codex|claude} [--route {sub|api}] [options] (task text | --task-file PATH | --stdin)
+    relay-job.py [--state-dir PATH] run --backend {opencode|codex|claude|antigravity} [--route {sub|api}] [options] (task text | --task-file PATH | --stdin)
     relay-job.py [--state-dir PATH] resume JOB_ID [options] (task text | --task-file PATH | --stdin)
-    relay-job.py [--state-dir PATH] resume --session ID --backend {opencode|codex|claude} [options] (task ...)
+    relay-job.py [--state-dir PATH] resume --session ID --backend {opencode|codex|claude|antigravity} [options] (task ...)
     relay-job.py [--state-dir PATH] send --session ID --backend {codex|opencode} [--attach URL] [options] (task ...)
     relay-job.py [--state-dir PATH] send --follow-up JOB [options] (task ...)
     relay-job.py [--state-dir PATH] status [JOB_ID] [--all] [--dir PATH] [--json]
@@ -1196,25 +1201,26 @@ Codex send is running and the queue has accepted the original message. This incl
 messages a turn has already taken. Set --state-dir to the original job's state root.
 The follow-up creates no job and collects no reply.
 
-OpenCode send uses opencode run --attach URL. Claude Code has no such command.
+OpenCode send uses opencode run --attach URL. Claude Code and Antigravity have no such command.
 
-The OpenCode, Codex, and Claude backends use the shared detached lifecycle.'''.rstrip())
+All four backends use the shared detached lifecycle.'''.rstrip())
 
 
 def _print_run_help():
     print('''relay-job.py run — launch a detached adapter job.
 
 Required:
-    --backend opencode|codex|claude
+    --backend opencode|codex|claude|antigravity
     --route sub|api                 required for --backend opencode; optional for claude,
-                                    which defaults per login (sub, else api with ANTHROPIC_API_KEY)
+                                    which defaults per login (sub, else api with ANTHROPIC_API_KEY);
+                                    antigravity defaults to sub
 
 Shared options:
     --stdin | --task-file PATH     provide task text without shell quoting
     --dir PATH                     working directory (default: current directory)
     --label TEXT                   label shown in job listings
     --model MODEL                  backend model or model ID
-    --effort VALUE                 backend effort setting where supported (claude: low|medium|high|xhigh|max)
+    --effort VALUE                 backend effort setting where supported (claude and antigravity: low|medium|high|xhigh|max)
     --write                        allow edits (default: read-only)
     --wait | --background          wait for the detached job or return its ID
 

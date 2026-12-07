@@ -18,6 +18,7 @@ Use `send` for a session open in a terminal. Use `resume --session` for a sessio
 
 - Codex: the relay runs `codex queue --thread <id>`, then reads the session's rollout until the turn that took the message finishes, and records that turn's last agent message. The turn runs with the live session's own model, sandbox, and approval policy, so `--model`, `--effort`, and `--write` are rejected. Cancelling the job stops the wait but does not withdraw a message already queued.
 - OpenCode: the relay runs `opencode run --attach <url> --session <id>`. This needs a server the person started with a known port, such as `opencode --port 4096`. The `plan` agent is used unless `--write` is authorized.
+- Antigravity: not supported. Use `resume --session` for a closed Antigravity conversation.
 - Claude: not supported. Claude Code has no command for putting a message into a running interactive session. Use `resume --session` for a closed Claude session instead.
 
 Codex can take a queued message as soon as a loaded thread is idle, even after the terminal exits. An unloaded thread can take the message once the app server loads it again. After an aborted turn, the message waited until the next completed turn (observed once). A successful `codex queue` means the queue accepted the message. Use the `Message:` line in `status` to report whether the queue has accepted it and whether a turn has taken it.

@@ -1,0 +1,27 @@
+name: Public boundary
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  boundary:
+    runs-on: ubuntu-latest
+    steps:
+      # actions/checkout v6.0.3 or later initializes SHA-256 repositories correctly.
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Check the public boundary
+        run: python3 tests/public_boundary.py --ci
+      - name: Test the private release script when present
+        run: |
+          if [ -f _private/publish.sh ]; then
+            bash -n _private/publish.sh
+            bash -n _private/test-publish.sh
+            TMPDIR="$RUNNER_TEMP" bash _private/test-publish.sh
+          fi

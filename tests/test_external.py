@@ -8,6 +8,7 @@ import io
 import json
 import os
 import pathlib
+import re
 import shlex
 import subprocess
 import sys
@@ -339,6 +340,40 @@ class AdapterTests(Fixture):
 
 
 class CommandTests(Fixture):
+    def send_failure_diagnostics(self, result):
+        details = ['send stderr:\n' + result.stderr]
+        match = re.search(r'launched inline:\s+([A-Za-z0-9_-]+)', result.stderr)
+        if not match:
+            return '\n'.join(details + ['job ID not found in send stderr'])
+        job_id = match.group(1)
+        details.append('job ID: ' + job_id)
+        status_data = None
+        try:
+            status = self.relay('status', '--json', job_id)
+            details.append('status --json (exit {}):\n{}\n{}'.format(
+                status.returncode, status.stdout, status.stderr,
+            ))
+            status_data = json.loads(status.stdout)
+        except (OSError, subprocess.SubprocessError, ValueError) as exc:
+            details.append('status collection failed: {!r}'.format(exc))
+        if not isinstance(status_data, dict) or 'attempts' not in status_data:
+            try:
+                details.append('attempts: ' + json.dumps(store.Store(str(self.state)).attempts(job_id)))
+            except Exception as exc:
+                details.append('attempt collection failed: {!r}'.format(exc))
+        for name in ('supervisor.log', 'events.jsonl'):
+            path = self.state / 'jobs' / job_id / name
+            try:
+                if path.exists():
+                    with path.open(encoding='utf-8', errors='replace') as stream:
+                        content = stream.read(4097)
+                    details.append('{}:\n{}{}'.format(
+                        name, content[:4096], '\n[truncated]' if len(content) > 4096 else '',
+                    ))
+            except OSError as exc:
+                details.append('{} collection failed: {!r}'.format(name, exc))
+        return '\n'.join(details)
+
     def test_codex_send_waits_for_the_queued_turn_reply(self):
         completed = self.relay(
             'send', '--backend', 'codex', '--session', SESSION, '--wait', '--stdin',
@@ -902,8 +937,11 @@ class CommandTests(Fixture):
             'send', '--backend', 'codex', '--session', SESSION, '--wait', 'ping',
             extra_env={'FAKE_QUEUE_MODE': 'abort'},
         )
-        self.assertNotEqual(aborted.returncode, 0)
-        self.assertIn('turn_aborted', aborted.stderr)
+        try:
+            self.assertNotEqual(aborted.returncode, 0)
+            self.assertIn('turn_aborted', aborted.stderr)
+        except AssertionError as exc:
+            raise AssertionError('{}\n{}'.format(exc, self.send_failure_diagnostics(aborted))) from exc
 
     def test_send_rejects_unknown_session_and_inapplicable_flags(self):
         missing = self.relay('send', '--backend', 'codex', '--session', 'nope', 'ping')

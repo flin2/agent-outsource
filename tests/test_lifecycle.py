@@ -1963,7 +1963,7 @@ print('state={} group_members={} proc_self={} pid={} proc_pid_matches={}'.format
     def test_supervisor_retries_session_claim_contention_while_backend_keeps_running(self):
         job_id = self.launch({
             'session_id': 'contention-session', 'session_delay': 0.2,
-            'delay': 9, 'echo_task': False,
+            'delay': 20, 'echo_task': False,
         })
         started = self._wait_until(
             lambda: self.job(job_id) if self.job(job_id)['group_pgid'] else None,
@@ -1982,7 +1982,7 @@ print('state={} group_members={} proc_self={} pid={} proc_pid_matches={}'.format
             connection.execute('COMMIT')
             connection.close()
         # Slow CI runners can spend several more seconds draining busy retries after the lock is released.
-        result = self.wait(job_id, timeout=20)
+        result = self.wait(job_id, timeout=35)
         self.assertNotEqual(result, 'timeout', self.job(job_id))
         self.assertEqual(result['state'], 'done', result)
         self.assertEqual(result['backend_session_id'], 'contention-session')

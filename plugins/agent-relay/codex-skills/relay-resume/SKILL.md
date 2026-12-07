@@ -19,13 +19,15 @@ The manager inherits the backend, route when applicable (OpenCode or Claude), wo
 
 ## Sessions relay did not start
 
-To continue a Codex, OpenCode, or Claude session that the person started outside relay, use its session ID instead of a parent job ID:
+To continue a Codex, OpenCode, Claude, or Antigravity session that the person started outside relay, use its session ID instead of a parent job ID:
 
 ```bash
-RELAY_JOB_HOST=codex python3 "<plugin-root>/scripts/relay-job.py" resume --session "<session-id>" --backend <codex|opencode|claude> [--route <sub|api>] [--zen|--go] [--dir <path>] [--model <value>] [--effort <value>] [--service-tier <value>] [--write] [--network] --stdin <<'RELAY_TASK_EOF'
+RELAY_JOB_HOST=codex python3 "<plugin-root>/scripts/relay-job.py" resume --session "<session-id>" --backend <codex|opencode|claude|antigravity> [--route <sub|api>] [--zen|--go] [--dir <path>] [--model <value>] [--effort <value>] [--service-tier <value>] [--write] [--network] --stdin <<'RELAY_TASK_EOF'
 <new task text>
 RELAY_TASK_EOF
 ```
 
-This runs one headless turn in the session, with the same read-only defaults as other resumed jobs. The working directory defaults to the one the session recorded (Codex and Claude) or the current directory (OpenCode, which needs `--route`). The relay refuses a Codex session whose last turn has not finished and a Claude session that a running Claude Code process has open. It cannot tell that a Codex or OpenCode session is merely open and idle in a terminal, and a headless turn there would write to the session alongside the terminal. Ask the person whether the session is closed; if it is still open, use `send` instead.
+This runs one headless turn in the session, with the same read-only defaults as other resumed jobs. The working directory defaults to the one the session recorded (Codex and Claude) or the current directory (OpenCode, which needs `--route`, and Antigravity). The relay refuses a Codex session whose last turn has not finished and a Claude session that a running Claude Code process has open. It cannot tell that a Codex or OpenCode session is merely open and idle in a terminal, and a headless turn there would write to the session alongside the terminal. Ask the person whether the session is closed; for an open Codex or OpenCode session, use `send` instead.
 
+
+Antigravity resumes the recorded conversation with `--conversation`, inherits its route, and resets to plan mode with a read-only Git allow list unless `--write` is restated. For an external Antigravity session, confirm it is closed before resuming; `send` does not support Antigravity.

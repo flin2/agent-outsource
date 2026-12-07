@@ -1,55 +1,116 @@
 # agent-relay
 
-An independent plugin package for delegating bounded tasks from Claude Code or Codex through the OpenCode CLI, the Codex CLI, or the Claude Code CLI. Both hosts call the same detached job manager and can select any of the three backends.
+agent-relay lets a Claude Code or Codex session hand a bounded task, such as a review, a diagnosis, or a small fix, to another coding agent and collect the answer later. It is a standalone plugin package: both hosts call the same job manager, and each job runs on one of four backends.
 
-OpenCode supports the subscription and direct API routes. Codex uses JSONL execution, current-turn terminal evidence, and continuation by the exact thread recorded in a parent job. New work requires an explicit backend; OpenCode also requires a route. Jobs default to backend-specific read-only modes, and resume returns to that mode unless the new job explicitly includes `--write`. Codex read-only is enforced by its sandbox (`--sandbox read-only` for new jobs and `sandbox_mode="read-only"` for resumed jobs). OpenCode selects the `plan` agent, which avoids edit tools but still permits shell writes unless OpenCode permissions deny them; configure OpenCode to deny shell for the plan agent when enforcement is required.
+- Jobs run detached, so they outlive the command that launched them.
+- Jobs can be listed, collected, and cancelled, and a finished job can be continued in the session it recorded.
+- A new job is read-only unless you pass `--write`.
 
-Claude jobs run `claude -p` under the same lifecycle. The route (`--route sub` or `--route api`) is optional: when it is omitted, the launcher picks one from the subscription login or `ANTHROPIC_API_KEY`, records it on the job, and fails before launch if neither is available. Claude jobs are read-only by default with `--safe-mode --restricted --strict-mcp-config`, Read, Grep, Glob, and a prefix-matched allow list of read-only Git commands; `--write` selects `acceptEdits`. Resume returns to read-only unless `--write` is restated.
+## Backends
 
-Sessions that relay did not start can be reached too: `resume --session <id> --backend <backend>` runs a headless turn in a closed Codex, OpenCode, or Claude session, and `send --session <id>` delivers a message into a Codex or OpenCode session that is open in a terminal and collects the reply. Claude Code has no command for messaging a running interactive session, so `send` does not support Claude.
+Every new job names its backend; nothing is chosen for you.
 
-See the [plugin guide](plugins/agent-relay/README.md) for host command names, examples, setup, collection, and backend details.
+| Backend | `--backend` | `--route` | How the read-only default is applied |
+| --- | --- | --- | --- |
+| OpenCode CLI | `opencode` | Required: `sub` (subscription) or `api` (direct provider API) | The `plan` agent, which avoids edit tools. Shell commands can still write unless your OpenCode permissions deny shell for that agent. |
+| Codex CLI | `codex` | None | The Codex sandbox in read-only mode. |
+| Claude Code CLI | `claude` | Optional: `sub` or `api`; picked from the subscription login or `ANTHROPIC_API_KEY` when omitted | A restricted mode limited to Read, Grep, Glob, and an allow list of read-only Git commands. |
+| Antigravity CLI | `antigravity` | `sub` by default; `api` requires `GEMINI_API_KEY` | Plan mode with a file-write deny rule, an allow list of read-only Git commands, and a job-private temp directory. |
 
-Codex workers can select their own speed with `--service-tier default` for Standard or `--service-tier fast` for Fast, independently of the calling session. The option works on `run` and both forms of `resume`; a resumed relay job inherits its recorded tier unless overridden. Omitting the option on a new job leaves the worker's normal Codex configuration in effect. A Codex worker that edits can also be given network access with `--write --network`, for example to run a check on a server; the flag is per job and never inherited.
+- `--write` allows edits for that job only. A resumed job returns to read-only unless `--write` is given again.
+- Only Codex enforces read-only with a sandbox. The other three rely on the backend's own permission rules, and [SECURITY.md](SECURITY.md) lists what those rules do not cover.
 
-## State and commands
+## Quick start
 
-The state root resolves from global `--state-dir PATH`, then `RELAY_JOB_STATE_DIR`, `$XDG_STATE_HOME/agent-relay`, then `$HOME/.local/state/agent-relay`. The selected path must be absolute. Use a local directory outside Dropbox and shared network storage.
+Install the plugin from this repository's marketplace, in whichever host you use.
 
-`status` reports jobs, with `status --json <job-id>` exposing attempts and notification state. `wait` collects a terminal outcome; `result` prints the response or labeled partial stdout; `cancel` requests and confirms cancellation. `prune --older-than DAYS` explicitly removes artifacts for old terminal jobs while retaining job metadata.
+```sh
+# Claude Code
+claude plugin marketplace add flin2/agent-relay
+claude plugin install agent-relay@agent-relay
 
-`wait` exit codes are 0 done, 1 unknown job or usage error, 2 failed, 3 cancelled, 4 crashed, 5 timeout, 6 ownership unresolved, and 7 storage unavailable or contended. A timeout leaves the job running.
+# Codex
+codex plugin marketplace add flin2/agent-relay
+codex plugin add agent-relay@agent-relay
+```
 
-SQLite stores lifecycle metadata in WAL mode. The default state root and job artifacts use user-only permissions. Select a different absolute root with the global `--state-dir PATH` option when needed.
+Then, from a Claude Code session:
 
-Codex notifications are attempted through `codex queue` only when an originating thread is recorded; status separately records `sent`, `failed`, `uncertain`, or `pending`. A `sent` status reports CLI success and does not by itself verify delivery; receipt and automatic re-invocation were confirmed once for an idle thread. Claude waiters record registration and completion. Per job, the relay cannot observe whether Claude re-invoked the originating conversation; re-invocation was verified once in a live check. Use the printed manual `wait`, `result`, and `cancel` commands as the fallback.
+```text
+/agent-relay:setup codex
+/agent-relay:run --backend codex Review the uncommitted changes for bugs
+/agent-relay:status
+/agent-relay:result <job-id>
+```
+
+- `setup` checks that one backend's CLI is installed and supports the options the relay needs, without running a task.
+- `run` starts the job and prints its job ID, with the exact commands to wait for it, read its result, or cancel it.
+- In Codex, the same commands are skills named `$agent-relay:relay-setup`, `$agent-relay:relay-run`, and so on.
+
+The job manager also runs without a host. From a checkout of this repository:
+
+```sh
+echo "Review the latest commit for bugs" | python3 plugins/agent-relay/scripts/relay-job.py run --backend codex --dir /path/to/repo --stdin
+python3 plugins/agent-relay/scripts/relay-job.py wait <job-id>
+python3 plugins/agent-relay/scripts/relay-job.py result <job-id>
+```
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `setup` | Check that one backend's CLI is ready. |
+| `run` | Start a new job on the backend you name. |
+| `review`, `adversarial-review` | Start a read-only review of your changes, or a challenge of the approach behind them. |
+| `resume` | Continue a finished job in its recorded session. With `--session <id> --backend <backend>`, run a turn in a closed session that relay did not start. |
+| `send` | Deliver a message to a Codex or OpenCode session that is open in a terminal, and collect the reply. A Codex message runs with that session's own model and permissions. |
+| `status` | List this conversation's jobs, or every job with `--all`. |
+| `result` | Print a job's response, or its partial output with a label. |
+| `cancel` | Request cancellation and wait for confirmation. |
+
+- Claude Code names these `/agent-relay:<command>`; Codex names them `$agent-relay:relay-<command>`.
+- `setup`, `review`, and `adversarial-review` exist only as host commands. The job manager script has the rest, plus `wait`, which blocks until a job ends and reports the outcome in its exit code, and `prune`, which removes the artifacts of old finished jobs.
+
+## State and notifications
+
+- Job state is kept in `$XDG_STATE_HOME/agent-relay`, or `$HOME/.local/state/agent-relay` when that variable is unset. Set `RELAY_JOB_STATE_DIR` or pass the global `--state-dir PATH` to use another absolute path.
+- Keep the state directory on local disk, outside cloud-synced folders and shared network storage.
+- Notifying the launching session when a job ends is best effort and works differently on each host; see [Notifications](plugins/agent-relay/README.md#notifications). The commands printed at launch are the fallback.
+
+## Documentation
+
+- [Plugin guide](plugins/agent-relay/README.md): options and examples for each backend, exit codes, state and collection, notifications, what live runs have verified, and the full list of limitations.
+- [SECURITY.md](SECURITY.md): how each backend applies read-only mode, which credentials the Claude and Antigravity routes use, cancellation, and local state.
+- [Changelog](plugins/agent-relay/CHANGELOG.md).
 
 ## Validation
 
-Run all deterministic suites and the package checks from the repository root:
+Run the deterministic suites and the package check from the repository root:
 
-    bash tests/smoke.sh
-    python3 -m unittest discover -s tests -p 'test_lifecycle.py'
-    python3 -m unittest discover -s tests -p 'test_codex.py'
-    python3 -m unittest discover -s tests -p 'test_hosts.py'
-    python3 -m unittest discover -s tests -p 'test_notify.py'
-    python3 tests/validate-package.py
+```sh
+bash tests/smoke.sh
+python3 -m unittest discover -s tests -p 'test_lifecycle.py'
+python3 -m unittest discover -s tests -p 'test_codex.py'
+python3 -m unittest discover -s tests -p 'test_claude.py'
+python3 -m unittest discover -s tests -p 'test_antigravity.py'
+python3 -m unittest discover -s tests -p 'test_hosts.py'
+python3 -m unittest discover -s tests -p 'test_notify.py'
+python3 -m unittest discover -s tests -p 'test_external.py'
+python3 tests/validate-package.py
+```
 
-CI passed on Ubuntu 22.04/Python 3.8, Ubuntu/Python 3.12, and macOS/Python 3.12. Bash syntax passed in the matrix, and ShellCheck passed on Linux.
-
-Live checks ran on Linux against Codex CLI 0.163.0 and OpenCode's subscription route. Both backends passed authorized edits, WAL/status concurrency, and collection after launcher exit; Codex event shape and delivery to an idle thread passed with user-confirmed receipt and automatic re-invocation. A Claude background-waiter re-invocation was verified once. Claude subscription-route live checks passed on 2026-10-20; the verified cases are listed in the [plugin guide](plugins/agent-relay/README.md#verification). Live runs are billable. Inspect the commands with `bash tests/live/live-check.sh --dry-run --backend codex` or `bash tests/live/live-check.sh --dry-run --backend opencode`. To repeat them manually, set `RELAY_LIVE_CHECKS=1` and select a backend. Add `--notify-thread UUID` only when testing delivery to an idle Codex thread you control.
+- CI runs these on Ubuntu 22.04 with Python 3.8, and on Ubuntu and macOS with Python 3.12. It also checks Bash syntax, and runs ShellCheck on Linux.
+- Live checks call the real backends and are billable. Preview their commands with `bash tests/live/live-check.sh --dry-run --backend codex`; to run them, set `RELAY_LIVE_CHECKS=1` and select a backend. The cases they have verified are in the guide's [Verification](plugins/agent-relay/README.md#verification) section.
 
 ## Known limitations
 
-- Direct wrapper use runs one attempt; retry handling belongs to the relay supervisor.
-- The Claude API-key route is not yet verified by live runs. Live runs are billable.
-- From a sandboxed Codex session, launches need approval to run outside the sandbox to reach the shared state root and the network.
-- Claude read-only mode is application-level enforcement inside Claude Code, not an OS sandbox. Live checks covered only the write attempts listed in the plugin guide; other deny rules are not separately verified.
-  - Helpers defined in Git configuration files (for example `diff.external` or a textconv driver) can still run programs in read-only jobs, although inherited helper variables such as `GIT_EXTERNAL_DIFF` are removed.
-- Claude billing-route checks read the reported credential source and, when reported, the provider, which must be first-party.
-  - Write jobs load the full user configuration, so a settings-supplied endpoint override (for example `ANTHROPIC_BASE_URL` in a settings `env` block) or managed settings is not detected. Read-only jobs ignore user settings files.
-- Cancellation covers the owned process group; OpenCode tool commands started in their own sessions can survive. Codex tool-child cleanup relies on Codex itself, and a hard kill of Codex could leave them.
-- OpenCode model aliases now live at `RELAY_MODEL_CONFIG` or `$XDG_CONFIG_HOME/agent-relay/config.json` (default `$HOME/.config/agent-relay/config.json`); `OC_HELPER_CONFIG` remains a compatibility override.
+The main ones are below; the plugin guide has the [full list](plugins/agent-relay/README.md#known-limitations).
+
+- Read-only mode for OpenCode, Claude, and Antigravity is applied by the backend application, not by an OS sandbox.
+- The Claude `api` route, the Antigravity `api` route, and several other Antigravity paths have not been verified by live runs.
+- Cancellation covers the job's own process group. OpenCode tool commands started in their own sessions can survive it, and Codex tool commands depend on Codex's own cleanup.
+- From a sandboxed Codex session, a launch needs approval to run outside the sandbox, so that it can reach the state directory and the network.
+- The OpenCode wrapper scripts make one attempt when run directly; the retry policy applies only to OpenCode jobs started through the job manager.
 
 ## License
 

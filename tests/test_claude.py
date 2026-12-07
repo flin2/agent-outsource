@@ -1338,8 +1338,8 @@ class ClaudeLifecycleTests(unittest.TestCase):
             [sys.executable, str(JOB_PATH), '--help'], env=self.base_env,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=20,
         )
-        self.assertIn('OpenCode, Codex, and Claude', top_help.stdout)
-        self.assertIn('run --backend {opencode|codex|claude}', top_help.stdout)
+        self.assertIn('OpenCode, Codex, Claude, and Antigravity', top_help.stdout)
+        self.assertIn('run --backend {opencode|codex|claude|antigravity}', top_help.stdout)
 
 
 if __name__ == '__main__':

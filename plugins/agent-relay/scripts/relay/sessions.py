@@ -209,6 +209,13 @@ def check_resumable(backend, session_id, environ=None):
                     session_id,
                 )
             )
+    elif backend == 'antigravity':
+        env = os.environ if environ is None else environ
+        home = env.get('HOME') or os.path.expanduser('~')
+        if (not session_id or session_id in ('.', '..') or '/' in session_id
+                or not os.path.isfile(os.path.join(home, '.gemini', 'antigravity-cli',
+                                                   'conversations', session_id + '.db'))):
+            raise ValueError('no Antigravity conversation found for session {}'.format(session_id))
     elif backend == 'claude':
         if not claude_transcript(session_id, environ):
             raise ValueError('no Claude transcript found for session {}'.format(session_id))

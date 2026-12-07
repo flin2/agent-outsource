@@ -13,6 +13,14 @@ This is application-level enforcement inside Claude Code, not an OS sandbox. Sub
 
 `--write` selects `acceptEdits` and loads the user's full Claude configuration, including hooks, plugins, and MCP servers, so a write job runs whatever those configure.
 
+Antigravity read-only jobs use application-level `--mode plan` and session `--settings` with an explicit `write_file(*)` deny rule. Anchored regex allow rules limit Git to a fixed set of read-only subcommands and options. Git calls outside the allow list end the job with `permission_denied`. Antigravity approves plan-mode writes under its temp directory, so the relay sets `TMPDIR`, `TMP`, and `TEMP` to a job-private directory under the job artifacts. A soft denial ends the turn and fails the job with `permission_denied`. A hard denial blocks the tool call, is recorded in stderr, and allows the turn to continue. `--write` selects accept-edits with the user's saved permission rules and full configuration.
+
+A subscription-route live check on 2026-12-06 blocked `write_file`, `touch`, redirection, and `git diff --output` in fresh and resumed read-only jobs, with no file created. It also verified the return to plan mode after a write job. Earlier checks found that plan mode allowed `write_file` under `TMPDIR` and that prefix-matched Git allows took precedence over the tested command deny rules; the explicit file deny, private temp directory, and anchored Git allows address those paths.
+
+Interaction with saved user allow rules, hooks, route attribution and the `api` route, `/tmp` handling when `TMPDIR` points elsewhere, launch from a Codex host, and external `resume --session` remain unverified. Read-only jobs load the user's MCP servers and plugins; plan mode's handling of their tools is unverified.
+
+Antigravity task text is passed as an argument, is limited to 100 KiB UTF-8, and is visible to other local users through the process table.
+
 The relay does not turn a read-only job into a write job based on a parent session's settings. Review the task scope and workspace before enabling writes.
 
 ## Claude routes and credentials
@@ -23,6 +31,11 @@ The relay does not turn a read-only job into a write job based on a parent sessi
 - The job checks the reported credential source and, when reported, the provider, which must be first-party. The 2026-10-20 subscription-route check reported a subscription credential and a first-party provider.
 - Write jobs load the full user configuration, so a settings-supplied endpoint override (for example `ANTHROPIC_BASE_URL` in a settings `env` block) or managed settings is not detected. Read-only jobs ignore user settings files.
 - The API-key route has not been verified by live runs.
+
+## Antigravity routes and credentials
+
+- Route `sub` is the default and removes `GEMINI_API_KEY`, `GOOGLE_API_KEY`, and `AGY_ADC_AUTH` from the backend environment. Route `api` requires `GEMINI_API_KEY` and removes `AGY_ADC_AUTH`.
+- There is no post-run route check; settings can name another authentication method.
 
 ## Cancellation
 

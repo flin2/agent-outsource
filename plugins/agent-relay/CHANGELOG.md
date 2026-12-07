@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 — 2026-12-06
+
+- Add the Antigravity backend, setup check, launcher, and host surfaces. A 2026-12-06 subscription-route live check verified fresh and resumed read-only write denials, an authorized edit, permission reset, conversation continuity, cancellation, collection, and read-only Git from a subdirectory. Saved user allow rules, hooks, route attribution and the `api` route, `/tmp` handling when `TMPDIR` points elsewhere, launch from a Codex host, and external `resume --session` remain unverified. Read-only jobs load the user's MCP servers and plugins; plan mode's handling of their tools is unverified.
 
 ## 0.3.0 — 2026-12-01
 

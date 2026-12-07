@@ -7,13 +7,11 @@ import json
 import os
 from pathlib import Path
 import re
-import subprocess
 import sys
 
 
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT / 'plugins/agent-relay'
-PRIVATE_PATHS = ('_private', 'CLAUDE.md')
 
 
 def main():
@@ -68,6 +66,7 @@ def main():
         'scripts/oc-session.py',
         'scripts/oc-setup.sh',
         'scripts/claude-setup.sh',
+        'scripts/antigravity-setup.sh',
         'commands/setup.md',
         'commands/run.md',
         'commands/review.md',
@@ -81,6 +80,7 @@ def main():
         'agents/relay-opencode-api.md',
         'agents/relay-codex.md',
         'agents/relay-claude.md',
+        'agents/relay-antigravity.md',
         'skills/relay-runtime/SKILL.md',
         'skills/relay-prompting/SKILL.md',
         'prompts/review.md',
@@ -94,6 +94,9 @@ def main():
     claude_setup = PLUGIN / 'scripts/claude-setup.sh'
     if claude_setup.is_file() and not os.access(str(claude_setup), os.X_OK):
         errors.append('scripts/claude-setup.sh must be executable')
+    antigravity_setup = PLUGIN / 'scripts/antigravity-setup.sh'
+    if antigravity_setup.is_file() and not os.access(str(antigravity_setup), os.X_OK):
+        errors.append('scripts/antigravity-setup.sh must be executable')
     for relative in ('test_lifecycle.py', 'test_notify.py', 'lifecycle_harness.py'):
         if not (ROOT / 'tests' / relative).is_file():
             errors.append('missing lifecycle test file: ' + relative)
@@ -155,11 +158,12 @@ def main():
         if 'opencode' not in description or 'codex' not in description:
             errors.append(manifest_path.relative_to(PLUGIN).as_posix() + ': describe both OpenCode and Codex backends')
 
-    # Backend-listing surfaces must name all three backends; this is a presence check on an explicit list, so keep the list in step with files that enumerate backends, and it does not verify the wording of each rule.
+    # Backend-listing surfaces must name all four backends; this is a presence check on an explicit list, so keep the list in step with files that enumerate backends, and it does not verify the wording of each rule.
     backend_surfaces = (
         ROOT / 'README.md',
         ROOT / 'SECURITY.md',
         ROOT / '.claude-plugin/marketplace.json',
+        ROOT / '.agents/plugins/marketplace.json',
         PLUGIN / 'README.md',
         PLUGIN / '.claude-plugin/plugin.json',
         PLUGIN / '.codex-plugin/plugin.json',
@@ -176,12 +180,14 @@ def main():
         PLUGIN / 'codex-skills/relay-setup/SKILL.md',
         PLUGIN / 'codex-skills/relay-result/SKILL.md',
         PLUGIN / 'skills/relay-runtime/SKILL.md',
+        PLUGIN / 'skills/relay-prompting/SKILL.md',
         PLUGIN / 'prompts/codex-runtime.md',
     )
     backend_terms = (
         ('OpenCode', r'\bopencode\b'),
         ('Codex', r'\bcodex\b'),
         ('Claude', r'\bclaude\b'),
+        ('Antigravity', r'\bantigravity\b'),
     )
     for surface in backend_surfaces:
         text = surface.read_text(encoding='utf-8')
@@ -191,20 +197,10 @@ def main():
                 surface.relative_to(ROOT).as_posix(), ', '.join(missing),
             ))
 
-    public = os.environ.get('GITHUB_REF_NAME') == 'main' or os.environ.get('GITHUB_BASE_REF') == 'main'
-    if public:
-        for private in PRIVATE_PATHS:
-            if (ROOT / private).exists():
-                errors.append(private + ' present in public tree')
-            history = subprocess.check_output(
-                ['git', 'log', '--format=%H', 'HEAD', '--', private], cwd=ROOT, text=True,
-            )
-            if history.strip():
-                errors.append(private + ' present in public history')
     if errors:
         print('\n'.join('FAIL: ' + error for error in errors))
         return 1
-    print('OK: package metadata, version ' + versions[0] + ', and public boundary')
+    print('OK: package metadata, version ' + versions[0])
     return 0
 
 

@@ -39,6 +39,8 @@ jobs:
         run: python3 -m unittest discover -s tests -p 'test_codex.py'
       - name: Run Claude adapter event, route, and continuation tests
         run: python3 -m unittest discover -s tests -p 'test_claude.py'
+      - name: Run Antigravity adapter event, route, and continuation tests
+        run: python3 -m unittest discover -s tests -p 'test_antigravity.py'
       - name: Run host state and continuation tests
         run: python3 -m unittest discover -s tests -p 'test_hosts.py'
       - name: Run Codex notification tests
@@ -63,6 +65,7 @@ jobs:
         run: |
           if [ -f _private/publish.sh ]; then
             bash -n _private/publish.sh
+            bash -n _private/test-publish.sh
           fi
       - name: Test private cache updater when present
         run: |
