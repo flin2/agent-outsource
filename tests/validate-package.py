@@ -12,8 +12,8 @@ import subprocess
 
 
 ROOT = Path(__file__).resolve().parent.parent
-PLUGIN = ROOT / 'plugins/agent-relay'
-AGY = ROOT / 'plugins/agent-relay-antigravity'
+PLUGIN = ROOT / 'plugins/outsource'
+AGY = ROOT / 'plugins/outsource-antigravity'
 
 
 def main():
@@ -25,16 +25,16 @@ def main():
     ):
         manifest = json.loads((PLUGIN / ('.' + host + '-plugin/plugin.json')).read_text())
         marketplace = json.loads((ROOT / catalog).read_text())
-        if manifest['name'] != 'agent-relay' or marketplace['name'] != 'agent-relay':
+        if manifest['name'] != 'outsource' or marketplace['name'] != 'agent-outsource':
             errors.append(host + ': unexpected package name')
         entries = marketplace['plugins']
-        if len(entries) != 1 or entries[0]['name'] != 'agent-relay':
-            errors.append(host + ': expected exactly one agent-relay entry')
+        if len(entries) != 1 or entries[0]['name'] != 'outsource':
+            errors.append(host + ': expected exactly one outsource entry')
             continue
         entry = entries[0]
         source = entry['source']
         source_path = source if isinstance(source, str) else source['path']
-        if source_path != './plugins/agent-relay':
+        if source_path != './plugins/outsource':
             errors.append(host + ': unexpected marketplace source')
         versions.extend((manifest['version'], entry['version']))
         if 'metadata' in marketplace:
@@ -45,7 +45,7 @@ def main():
             if not (PLUGIN / 'codex-skills').is_dir():
                 errors.append('codex: skill directory is missing')
     agy_manifest = json.loads((AGY / 'plugin.json').read_text())
-    if agy_manifest.get('name') != 'agent-relay':
+    if agy_manifest.get('name') != 'outsource':
         errors.append('antigravity: unexpected package name')
     versions.append(agy_manifest.get('version'))
     changelog = (PLUGIN / 'CHANGELOG.md').read_text()
@@ -57,15 +57,15 @@ def main():
         errors.append('root and bundled licenses differ')
 
     required_files = (
-        'scripts/relay-job.py',
+        'scripts/outsource-job.py',
         'scripts/opencode-install.py',
-        'scripts/relay/__init__.py',
-        'scripts/relay/store.py',
-        'scripts/relay/lifecycle.py',
-        'scripts/relay/cli.py',
-        'scripts/relay/adapters/__init__.py',
-        'scripts/relay/adapters/opencode.py',
-        'scripts/relay/adapters/codex.py',
+        'scripts/outsource/__init__.py',
+        'scripts/outsource/store.py',
+        'scripts/outsource/lifecycle.py',
+        'scripts/outsource/cli.py',
+        'scripts/outsource/adapters/__init__.py',
+        'scripts/outsource/adapters/opencode.py',
+        'scripts/outsource/adapters/codex.py',
         'scripts/oc-run.sh',
         'scripts/oc-sub.sh',
         'scripts/oc-api.sh',
@@ -83,13 +83,13 @@ def main():
         'commands/resume.md',
         'commands/send.md',
         'commands/cancel.md',
-        'agents/relay-opencode-sub.md',
-        'agents/relay-opencode-api.md',
-        'agents/relay-codex.md',
-        'agents/relay-claude.md',
-        'agents/relay-antigravity.md',
-        'skills/relay-runtime/SKILL.md',
-        'skills/relay-prompting/SKILL.md',
+        'agents/outsource-opencode-sub.md',
+        'agents/outsource-opencode-api.md',
+        'agents/outsource-codex.md',
+        'agents/outsource-claude.md',
+        'agents/outsource-antigravity.md',
+        'skills/outsource-runtime/SKILL.md',
+        'skills/outsource-prompting/SKILL.md',
         'prompts/review.md',
         'prompts/adversarial-review.md',
         'prompts/codex-runtime.md',
@@ -111,8 +111,8 @@ def main():
         'setup', 'run', 'review', 'adversarial-review',
         'status', 'result', 'resume', 'send', 'cancel',
     ):
-        if not (PLUGIN / 'codex-skills' / ('relay-' + skill) / 'SKILL.md').is_file():
-            errors.append('missing Codex skill: relay-' + skill)
+        if not (PLUGIN / 'codex-skills' / ('outsource-' + skill) / 'SKILL.md').is_file():
+            errors.append('missing Codex skill: outsource-' + skill)
 
     for path in sorted((PLUGIN / 'opencode/commands').glob('*.md')):
         frontmatter = path.read_text(encoding='utf-8').split('---', 2)
@@ -122,8 +122,8 @@ def main():
         errors.append('scripts/opencode-install.py must be executable')
 
     for skill in ('setup', 'run', 'review', 'adversarial-review', 'status', 'result', 'resume', 'send', 'cancel', 'runtime'):
-        if not (AGY / 'skills' / ('relay-' + skill) / 'SKILL.md').is_file():
-            errors.append('missing Antigravity skill: relay-' + skill)
+        if not (AGY / 'skills' / ('outsource-' + skill) / 'SKILL.md').is_file():
+            errors.append('missing Antigravity skill: outsource-' + skill)
 
     check = subprocess.run([sys.executable, str(ROOT / 'tools/generate-host-files.py'), '--check'], capture_output=True, text=True)
     if check.returncode:
@@ -146,7 +146,7 @@ def main():
                     doc.relative_to(ROOT), reference,
                 ))
         for line_number, line in enumerate(content.splitlines(), 1):
-            if 'relay-job.py' in line and re.search(r'\brun\b', line) and '--backend' not in line:
+            if 'outsource-job.py' in line and re.search(r'\brun\b', line) and '--backend' not in line:
                 errors.append('{}:{} invokes run without --backend'.format(
                     doc.relative_to(ROOT), line_number,
                 ))
@@ -160,8 +160,8 @@ def main():
     for host, paths in host_paths:
         for path in paths:
             for number, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
-                if 'relay-job.py' in line and re.search(r'\bpython3\b', line) and 'RELAY_JOB_HOST=' + host not in line:
-                    errors.append('{}:{} invokes relay-job.py without RELAY_JOB_HOST={}'.format(path.relative_to(ROOT), number, host))
+                if 'outsource-job.py' in line and re.search(r'\bpython3\b', line) and 'OUTSOURCE_JOB_HOST=' + host not in line:
+                    errors.append('{}:{} invokes outsource-job.py without OUTSOURCE_JOB_HOST={}'.format(path.relative_to(ROOT), number, host))
 
     legacy_package_name = 'opencode' + '-' + 'helper'
     legacy_manager_name = 'oc' + '-' + 'job.py'
@@ -210,17 +210,17 @@ def main():
         PLUGIN / 'commands/resume.md',
         PLUGIN / 'commands/send.md',
         PLUGIN / 'commands/setup.md',
-        PLUGIN / 'codex-skills/relay-run/SKILL.md',
-        PLUGIN / 'codex-skills/relay-review/SKILL.md',
-        PLUGIN / 'codex-skills/relay-resume/SKILL.md',
-        PLUGIN / 'codex-skills/relay-send/SKILL.md',
-        PLUGIN / 'codex-skills/relay-setup/SKILL.md',
-        PLUGIN / 'codex-skills/relay-result/SKILL.md',
-        PLUGIN / 'skills/relay-runtime/SKILL.md',
-        PLUGIN / 'skills/relay-prompting/SKILL.md',
+        PLUGIN / 'codex-skills/outsource-run/SKILL.md',
+        PLUGIN / 'codex-skills/outsource-review/SKILL.md',
+        PLUGIN / 'codex-skills/outsource-resume/SKILL.md',
+        PLUGIN / 'codex-skills/outsource-send/SKILL.md',
+        PLUGIN / 'codex-skills/outsource-setup/SKILL.md',
+        PLUGIN / 'codex-skills/outsource-result/SKILL.md',
+        PLUGIN / 'skills/outsource-runtime/SKILL.md',
+        PLUGIN / 'skills/outsource-prompting/SKILL.md',
         PLUGIN / 'prompts/codex-runtime.md',
-        *(AGY / 'skills' / ('relay-' + name) / 'SKILL.md' for name in ('run', 'review', 'resume', 'send', 'setup', 'result')),
-        *(PLUGIN / 'opencode/commands' / ('relay-' + name + '.md') for name in ('run', 'review', 'resume', 'send', 'setup', 'result')),
+        *(AGY / 'skills' / ('outsource-' + name) / 'SKILL.md' for name in ('run', 'review', 'resume', 'send', 'setup', 'result')),
+        *(PLUGIN / 'opencode/commands' / ('outsource-' + name + '.md') for name in ('run', 'review', 'resume', 'send', 'setup', 'result')),
     )
     backend_terms = (
         ('OpenCode', r'\bopencode\b'),

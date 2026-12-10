@@ -8,9 +8,19 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: boundary-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   boundary:
-    runs-on: ubuntu-latest
+    # The repository variable BOUNDARY_RUNS_ON moves this job to self-hosted runners. It is a JSON list with one entry per runner, each a list of labels, such as [["self-hosted", "Linux"]]. Set it on a private repository only; unset, the job uses GitHub's hosted Linux runner.
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(vars.BOUNDARY_RUNS_ON || '["ubuntu-latest"]') }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
     steps:
       # actions/checkout v6.0.3 or later initializes SHA-256 repositories correctly.
       - uses: actions/checkout@v6

@@ -13,7 +13,7 @@ This is application-level enforcement inside Claude Code, not an OS sandbox. Sub
 
 `--write` selects `acceptEdits` and loads the user's full Claude configuration, including hooks, plugins, and MCP servers, so a write job runs whatever those configure.
 
-Antigravity read-only jobs use application-level `--mode plan` and session `--settings` with an explicit `write_file(*)` deny rule. Anchored regex allow rules limit Git to a fixed set of read-only subcommands and options. Git calls outside the allow list end the job with `permission_denied`. Antigravity approves plan-mode writes under its temp directory, so the relay sets `TMPDIR`, `TMP`, and `TEMP` to a job-private directory under the job artifacts. A soft denial ends the turn and fails the job with `permission_denied`. A hard denial blocks the tool call, is recorded in stderr, and allows the turn to continue. `--write` selects accept-edits with the user's saved permission rules and full configuration.
+Antigravity read-only jobs use application-level `--mode plan` and session `--settings` with an explicit `write_file(*)` deny rule. Anchored regex allow rules limit Git to a fixed set of read-only subcommands and options. Git calls outside the allow list end the job with `permission_denied`. Antigravity approves plan-mode writes under its temp directory, so the job manager sets `TMPDIR`, `TMP`, and `TEMP` to a job-private directory under the job artifacts. A soft denial ends the turn and fails the job with `permission_denied`. A hard denial blocks the tool call, is recorded in stderr, and allows the turn to continue. `--write` selects accept-edits with the user's saved permission rules and full configuration.
 
 A subscription-route live check on 2026-12-06 blocked `write_file`, `touch`, redirection, and `git diff --output` in fresh and resumed read-only jobs, with no file created. It also verified the return to plan mode after a write job. Earlier checks found that plan mode allowed `write_file` under `TMPDIR` and that prefix-matched Git allows took precedence over the tested command deny rules; the explicit file deny, private temp directory, and anchored Git allows address those paths.
 
@@ -21,7 +21,7 @@ Interaction with saved user allow rules, hooks, route attribution and the `api` 
 
 Antigravity task text is passed as an argument, is limited to 100 KiB UTF-8, and is visible to other local users through the process table.
 
-The relay does not turn a read-only job into a write job based on a parent session's settings. Review the task scope and workspace before enabling writes.
+The job manager does not turn a read-only job into a write job based on a parent session's settings. Review the task scope and workspace before enabling writes.
 
 ## Claude routes and credentials
 
@@ -39,23 +39,23 @@ The relay does not turn a read-only job into a write job based on a parent sessi
 
 ## Cancellation
 
-Cancelling an OpenCode job stops OpenCode and its relay-managed process group. Tool commands OpenCode starts in their own session, such as long builds, can survive and must be stopped manually. Codex tool commands run outside the relay's managed group; they were observed to stop when Codex was cancelled, so child cleanup relies on Codex itself and a hard kill of Codex could leave them.
+Cancelling an OpenCode job stops OpenCode and its managed process group. Tool commands OpenCode starts in their own session, such as long builds, can survive and must be stopped manually. Codex tool commands run outside the managed process group; they were observed to stop when Codex was cancelled, so child cleanup relies on Codex itself and a hard kill of Codex could leave them.
 
 ## Local state
 
-The state root defaults to `$HOME/.local/state/agent-relay`, or `$XDG_STATE_HOME/agent-relay` when set. The global `--state-dir PATH` option overrides `RELAY_JOB_STATE_DIR` and requires an absolute path. Keep state on local storage outside shared or synchronized folders.
+The state root defaults to `$HOME/.local/state/agent-outsource`, or `$XDG_STATE_HOME/agent-outsource` when set. The global `--state-dir PATH` option overrides `OUTSOURCE_JOB_STATE_DIR` and requires an absolute path. Keep state on local storage outside shared or synchronized folders.
 
-The relay creates the state root and jobs directory with mode 0700, the SQLite database with mode 0600, and job artifacts with user-only permissions. State contains task text, backend output, session identifiers, host routing metadata, and result artifacts. Protect and prune it as local user data.
+The job manager creates the state root and jobs directory with mode 0700, the SQLite database with mode 0600, and job artifacts with user-only permissions. State contains task text, backend output, session identifiers, host routing metadata, and result artifacts. Protect and prune it as local user data.
 
 ## Notifications and host data
 
-The OpenCode installer writes commands and a manifest into the user's OpenCode configuration directory; uninstall removes only files recorded in the manifest that still match. The Antigravity package runs the relay scripts it ships. Claude, Antigravity, and OpenCode waiters are local processes run by the host's shell; there is no server delivery route for these notices.
+The OpenCode installer writes commands and a manifest into the user's OpenCode configuration directory; uninstall removes only files recorded in the manifest that still match. The Antigravity package runs the job manager scripts it ships. Claude, Antigravity, and OpenCode waiters are local processes run by the host's shell; there is no server delivery route for these notices.
 
-The Codex queue notification payload contains the relay job ID, terminal state, resolved state root, and exact result command. It does not include task text or credentials. Delivery status is recorded as sent, failed, uncertain, or pending; sent indicates the Codex CLI returned success. Receipt and automatic re-invocation were confirmed once for an idle thread.
+The Codex queue notification payload contains the job ID, terminal state, resolved state root, and exact result command. It does not include task text or credentials. Delivery status is recorded as sent, failed, uncertain, or pending; sent indicates the Codex CLI returned success. Receipt and automatic re-invocation were confirmed once for an idle thread.
 
-Host background waiters record local registration and completion. Per job, the relay cannot observe whether the host resumed the originating conversation; delivery remains uncertain. Use the printed manual collection commands if a waiter is missing.
+Host background waiters record local registration and completion. Per job, the job manager cannot observe whether the host resumed the originating conversation; delivery remains uncertain. Use the printed manual collection commands if a waiter is missing.
 
-Before starting a backend CLI, the relay removes inherited `RELAY_JOB_*` variables and the host routing variables `CLAUDE_CODE_SESSION_ID`, `CLAUDE_PLUGIN_DATA`, `PLUGIN_DATA`, `CODEX_THREAD_ID`, `CODEX_SESSION_ID`, `ANTIGRAVITY_CONVERSATION_ID`, and `OPENCODE_SESSION_ID`. It preserves backend configuration and authentication environment variables required by the installed CLI.
+Before starting a backend CLI, the job manager removes inherited `OUTSOURCE_JOB_*` variables and the host routing variables `CLAUDE_CODE_SESSION_ID`, `CLAUDE_PLUGIN_DATA`, `PLUGIN_DATA`, `CODEX_THREAD_ID`, `CODEX_SESSION_ID`, `ANTIGRAVITY_CONVERSATION_ID`, and `OPENCODE_SESSION_ID`. It preserves backend configuration and authentication environment variables required by the installed CLI.
 
 ## Reporting
 

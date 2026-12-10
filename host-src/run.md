@@ -1,35 +1,35 @@
 ---
 @@ opencode
-description: Delegate a task through a selected agent-relay backend.
+description: Delegate a task through a selected agent-outsource backend.
 @@ end
 @@ claude
-description: Launch the user's task through an explicitly selected agent-relay backend.
+description: Launch the user's task through an explicitly selected agent-outsource backend.
 argument-hint: '[--backend opencode|codex|claude|antigravity] [--route sub|api] [--model <id>] [--effort <value>] [--service-tier <value>] [--write] [--network] [--dir <repo>] [task]'
 allowed-tools: Agent, Bash(python3:*)
 @@ end
 @@ codex,antigravity
-name: relay-run
+name: outsource-run
 @@ end
 @@ codex
-description: Delegate a diagnosis, review, or bounded task through an explicitly selected agent-relay backend.
+description: Delegate a diagnosis, review, or bounded task through an explicitly selected agent-outsource backend.
 @@ end
 @@ antigravity
-description: Use only when the user asks to run a relay task.
+description: Use only when the user asks to run a task through agent-outsource.
 @@ end
 ---
 @@ opencode
 
 Arguments: $ARGUMENTS
 
-Use `<package-root>` as the absolute package path. Run manager calls directly in this user's session, never in a subagent, and prefix every manager call, including printed collection commands, with `RELAY_JOB_HOST=opencode`. If `<package-root>` does not exist, stop and tell the user to rerun `python3 <new package>/scripts/opencode-install.py install` from the updated package.
+Use `<package-root>` as the absolute package path. Run manager calls directly in this user's session, never in a subagent, and prefix every manager call, including printed collection commands, with `OUTSOURCE_JOB_HOST=opencode`. If `<package-root>` does not exist, stop and tell the user to rerun `python3 <new package>/scripts/opencode-install.py install` from the updated package.
 @@ end
 @@ antigravity
 
-This skill file is `<package-root>/skills/relay-run/SKILL.md`; the package root is two directories above it. Build absolute command paths from that root and take arguments from the user's request. Run manager calls directly from the user's conversation, with no launcher agent. Prefix every manager call, including printed collection commands, with `RELAY_JOB_HOST=antigravity`.
+This skill file is `<package-root>/skills/outsource-run/SKILL.md`; the package root is two directories above it. Build absolute command paths from that root and take arguments from the user's request. Run manager calls directly from the user's conversation, with no launcher agent. Prefix every manager call, including printed collection commands, with `OUTSOURCE_JOB_HOST=antigravity`.
 @@ end
 
 @@ claude
-Require an explicit backend from the user's request or `--backend opencode|codex|claude|antigravity`; ask if it is missing. Use the matching thin launcher agent: `relay-opencode-sub` or `relay-opencode-api` for OpenCode, `relay-codex` for Codex, `relay-claude` for Claude, and `relay-antigravity` for Antigravity. OpenCode requires `--route sub|api`; `--zen` and `--go` apply only to the `sub` route. Claude takes an optional `--route sub|api`: without it the launcher picks `sub` when a Claude subscription login is detected, otherwise `api` when `ANTHROPIC_API_KEY` is set, and fails before launch otherwise; the handoff marks an automatic choice `(default)`. `--zen` and `--go` are rejected for Claude. Antigravity accepts an optional `--route sub|api` (default `sub`) and rejects `--zen` and `--go`. Do not pass route or gateway options to Codex.
+Require an explicit backend from the user's request or `--backend opencode|codex|claude|antigravity`; ask if it is missing. Use the matching thin launcher agent: `outsource-opencode-sub` or `outsource-opencode-api` for OpenCode, `outsource-codex` for Codex, `outsource-claude` for Claude, and `outsource-antigravity` for Antigravity. OpenCode requires `--route sub|api`; `--zen` and `--go` apply only to the `sub` route. Claude takes an optional `--route sub|api`: without it the launcher picks `sub` when a Claude subscription login is detected, otherwise `api` when `ANTHROPIC_API_KEY` is set, and fails before launch otherwise; the handoff marks an automatic choice `(default)`. `--zen` and `--go` are rejected for Claude. Antigravity accepts an optional `--route sub|api` (default `sub`) and rejects `--zen` and `--go`. Do not pass route or gateway options to Codex.
 @@ end
 @@ codex,antigravity,opencode
 # Delegate through an explicit backend
@@ -71,7 +71,7 @@ Add `--network` only when the user asks for network access and `--write` is also
 - Antigravity uses application-level plan mode with a read-only Git allow list by default; `--write` selects accept-edits with saved user permission rules. A soft denial (an action with no matching rule) ends the turn and fails the job with `permission_denied`. A hard denial by a deny rule, such as `write_file(*)`, blocks the call, is recorded in stderr, and allows the turn to continue. The task text is limited to 100 KiB and visible in the process table; the `sub` route is the default and `api` requires `GEMINI_API_KEY`.
 @@ end
 @@ codex,antigravity,opencode
-- Run `RELAY_JOB_HOST=<host> python3 "<plugin-root>/scripts/relay-job.py" run --backend <codex|opencode|claude|antigravity> [route options for OpenCode, Claude, or Antigravity] --dir "<workspace>" --label "<short title>" --stdin`.
+- Run `OUTSOURCE_JOB_HOST=<host> python3 "<plugin-root>/scripts/outsource-job.py" run --backend <codex|opencode|claude|antigravity> [route options for OpenCode, Claude, or Antigravity] --dir "<workspace>" --label "<short title>" --stdin`.
 - Return the job ID, backend, state root, and exact wait, result, and cancel commands from the launch handoff. For a requested inline result, use `--wait`; keep its stderr handoff for recovery if collection is interrupted, while stdout remains the response.
 @@ end
 @@ codex

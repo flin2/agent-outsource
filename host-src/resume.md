@@ -1,31 +1,31 @@
 ---
 @@ opencode
-description: Continue an agent-relay job.
+description: Continue an agent-outsource job.
 @@ end
 @@ claude
-description: Continue a completed agent-relay job in its exact recorded backend session.
+description: Continue a completed agent-outsource job in its exact recorded backend session.
 argument-hint: '<job-id> | --session <id> --backend <backend> [--model <alias|id>] [--effort <value>] [--service-tier <value>] [--write] [--network]'
 allowed-tools: Bash(python3:*)
 @@ end
 @@ codex,antigravity
-name: relay-resume
+name: outsource-resume
 @@ end
 @@ codex
-description: Continue an agent-relay job in its recorded backend session.
+description: Continue an agent-outsource job in its recorded backend session.
 @@ end
 @@ antigravity
-description: Use only when the user asks to resume a relay job.
+description: Use only when the user asks to resume an agent-outsource job.
 @@ end
 ---
 @@ opencode
 
 Arguments: $ARGUMENTS
 
-Use `<package-root>` as the absolute package path. Run manager calls directly in this user's session, never in a subagent, and prefix every manager call, including printed collection commands, with `RELAY_JOB_HOST=opencode`. If `<package-root>` does not exist, stop and tell the user to rerun `python3 <new package>/scripts/opencode-install.py install` from the updated package.
+Use `<package-root>` as the absolute package path. Run manager calls directly in this user's session, never in a subagent, and prefix every manager call, including printed collection commands, with `OUTSOURCE_JOB_HOST=opencode`. If `<package-root>` does not exist, stop and tell the user to rerun `python3 <new package>/scripts/opencode-install.py install` from the updated package.
 @@ end
 @@ antigravity
 
-This skill file is `<package-root>/skills/relay-resume/SKILL.md`; the package root is two directories above it. Build absolute command paths from that root and take arguments from the user's request. Run manager calls directly from the user's conversation, with no launcher agent. Prefix every manager call, including printed collection commands, with `RELAY_JOB_HOST=antigravity`.
+This skill file is `<package-root>/skills/outsource-resume/SKILL.md`; the package root is two directories above it. Build absolute command paths from that root and take arguments from the user's request. Run manager calls directly from the user's conversation, with no launcher agent. Prefix every manager call, including printed collection commands, with `OUTSOURCE_JOB_HOST=antigravity`.
 @@ end
 
 @@ claude
@@ -37,13 +37,13 @@ Ask for a parent job ID and new task text if either is missing. Then run:
 
 ```bash
 @@ claude
-RELAY_JOB_HOST=claude python3 "${CLAUDE_PLUGIN_ROOT}/scripts/relay-job.py" resume "<job-id>" [--model <value>] [--effort <value>] [--service-tier <value>] [--write] [--network] --stdin <<'RELAY_TASK_EOF'
+OUTSOURCE_JOB_HOST=claude python3 "${CLAUDE_PLUGIN_ROOT}/scripts/outsource-job.py" resume "<job-id>" [--model <value>] [--effort <value>] [--service-tier <value>] [--write] [--network] --stdin <<'OUTSOURCE_TASK_EOF'
 @@ end
 @@ codex,antigravity,opencode
-RELAY_JOB_HOST=<host> python3 "<plugin-root>/scripts/relay-job.py" resume "<job-id>" [--model <value>] [--effort <value>] [--service-tier <value>] [--write] [--network] --stdin <<'RELAY_TASK_EOF'
+OUTSOURCE_JOB_HOST=<host> python3 "<plugin-root>/scripts/outsource-job.py" resume "<job-id>" [--model <value>] [--effort <value>] [--service-tier <value>] [--write] [--network] --stdin <<'OUTSOURCE_TASK_EOF'
 @@ end
 <new task text>
-RELAY_TASK_EOF
+OUTSOURCE_TASK_EOF
 ```
 
 For Codex, both resume forms accept `--service-tier VALUE`: `default` requests Standard and `fast` requests Fast. A job-ID resume inherits the parent's recorded tier unless explicitly overridden; an external-session resume without the option leaves Codex's normal resume behavior in effect. Forward a requested tier unchanged, and omit the option for other backends.
@@ -60,25 +60,25 @@ The manager inherits the backend, route when applicable (OpenCode or Claude), wo
 The manager inherits the backend, route when applicable (OpenCode, Claude, or Antigravity), workspace, model, and effort from the parent unless model or effort is overridden. Claude resumes the exact recorded session with `--resume` from the recorded workspace; a parent whose stream reported a different session identity cannot be resumed. Permission resets to the backend's read-only mode: Codex uses `sandbox_mode="read-only"`, OpenCode selects the `plan` agent, which avoids edit tools but permits shell writes unless OpenCode permissions deny them, and Claude runs with `--safe-mode --restricted --strict-mcp-config` and its read-only tool allow list. Configure OpenCode to deny shell for the plan agent when enforcement is required. Add `--write` only when authorized; for Claude, restate it on the resume call. Preserve the new task text and any stated verification requirement verbatim. Return the handoff's job ID, backend, state root, and exact wait, result, and cancel commands. For a detached launch, start the printed `wait` command using `run_command` with `WaitMsBeforeAsync` 500 so it runs in the background. Antigravity resumes this conversation when it exits; then run the printed `result` command and present the result. If the waiter is lost, use the printed manual `wait`, `result`, and `cancel` commands with the state root.
 @@ end
 
-## Sessions relay did not start
+## Sessions agent-outsource did not start
 
-To continue a Codex, OpenCode, Claude, or Antigravity session that the person started outside relay, use its session ID instead of a parent job ID:
+To continue a Codex, OpenCode, Claude, or Antigravity session that the person started outside agent-outsource, use its session ID instead of a parent job ID:
 
 ```bash
 @@ claude
-RELAY_JOB_HOST=claude python3 "${CLAUDE_PLUGIN_ROOT}/scripts/relay-job.py" resume --session "<session-id>" --backend <codex|opencode|claude|antigravity> [--route <sub|api>] [--zen|--go] [--dir <path>] [--model <value>] [--effort <value>] [--service-tier <value>] [--write] [--network] --stdin <<'RELAY_TASK_EOF'
+OUTSOURCE_JOB_HOST=claude python3 "${CLAUDE_PLUGIN_ROOT}/scripts/outsource-job.py" resume --session "<session-id>" --backend <codex|opencode|claude|antigravity> [--route <sub|api>] [--zen|--go] [--dir <path>] [--model <value>] [--effort <value>] [--service-tier <value>] [--write] [--network] --stdin <<'OUTSOURCE_TASK_EOF'
 @@ end
 @@ codex,antigravity,opencode
-RELAY_JOB_HOST=<host> python3 "<plugin-root>/scripts/relay-job.py" resume --session "<session-id>" --backend <codex|opencode|claude|antigravity> [--route <sub|api>] [--zen|--go] [--dir <path>] [--model <value>] [--effort <value>] [--service-tier <value>] [--write] [--network] --stdin <<'RELAY_TASK_EOF'
+OUTSOURCE_JOB_HOST=<host> python3 "<plugin-root>/scripts/outsource-job.py" resume --session "<session-id>" --backend <codex|opencode|claude|antigravity> [--route <sub|api>] [--zen|--go] [--dir <path>] [--model <value>] [--effort <value>] [--service-tier <value>] [--write] [--network] --stdin <<'OUTSOURCE_TASK_EOF'
 @@ end
 <new task text>
-RELAY_TASK_EOF
+OUTSOURCE_TASK_EOF
 ```
 
-This runs one headless turn in the session, with the same read-only defaults as other resumed jobs. The working directory defaults to the one the session recorded (Codex and Claude) or the current directory (OpenCode, which needs `--route`, and Antigravity). The relay refuses a Codex session whose last turn has not finished and a Claude session that a running Claude Code process has open. It cannot tell that a Codex or OpenCode session is merely open and idle in a terminal, and a headless turn there would write to the session alongside the terminal. Ask the person whether the session is closed; for an open Codex or OpenCode session, use `send` instead.
+This runs one headless turn in the session, with the same read-only defaults as other resumed jobs. The working directory defaults to the one the session recorded (Codex and Claude) or the current directory (OpenCode, which needs `--route`, and Antigravity). The job manager refuses a Codex session whose last turn has not finished and a Claude session that a running Claude Code process has open. It cannot tell that a Codex or OpenCode session is merely open and idle in a terminal, and a headless turn there would write to the session alongside the terminal. Ask the person whether the session is closed; for an open Codex or OpenCode session, use `send` instead.
 
 @@ claude
-For an external Codex session, the handoff reports `[agent-relay] Codex sandbox: read-only; approval_policy: never` by default, or `workspace-write; approval_policy: never` when `--write` is authorized. A headless resume never asks for approval.
+For an external Codex session, the handoff reports `[outsource] Codex sandbox: read-only; approval_policy: never` by default, or `workspace-write; approval_policy: never` when `--write` is authorized. A headless resume never asks for approval.
 @@ end
 
 Antigravity resumes the recorded conversation with `--conversation`, inherits its route, and resets to plan mode with a read-only Git allow list unless `--write` is restated. For an external Antigravity session, confirm it is closed before resuming; `send` does not support Antigravity.

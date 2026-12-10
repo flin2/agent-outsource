@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Copyright (C) 2026 Feng Lin
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Cross-platform smoke checks for the agent-relay OpenCode scripts; no real provider calls.
+# Cross-platform smoke checks for the agent-outsource OpenCode scripts; no real provider calls.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
-SCRIPTS="$ROOT/plugins/agent-relay/scripts"
+SCRIPTS="$ROOT/plugins/outsource/scripts"
 WORK="$(mktemp -d)"
 cid=""
 cleanup_fixture_job() {
@@ -16,7 +16,7 @@ cleanup_fixture_job() {
     state="$(python3 "$job" status "$cid" --json 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("state", ""))' 2>/dev/null || true)"
     case "$state" in
         done|failed|cancelled|crashed) return 0 ;;
-        *) echo "FAIL  surviving relay fixture $cid (state: ${state:-unknown})" >&2; return 1 ;;
+        *) echo "FAIL  surviving outsource fixture $cid (state: ${state:-unknown})" >&2; return 1 ;;
     esac
 }
 cleanup() {
@@ -63,14 +63,14 @@ command -v bash >/dev/null 2>&1 || { echo "bash required" >&2; exit 2; }
 export TMPDIR="$WORK/tmp"
 export HOME="$WORK/home"
 export XDG_STATE_HOME="$WORK/xdg"
-export RELAY_JOB_STATE_DIR="$WORK/state"
-export RELAY_JOB_HOST=claude
-export RELAY_JOB_CONVERSATION_ID=smoke-conversation
-export RELAY_MODEL_CONFIG="$WORK/agent-relay-config.json"
+export OUTSOURCE_JOB_STATE_DIR="$WORK/state"
+export OUTSOURCE_JOB_HOST=claude
+export OUTSOURCE_JOB_CONVERSATION_ID=smoke-conversation
+export OUTSOURCE_MODEL_CONFIG="$WORK/agent-outsource-config.json"
 export OC_WATCH_INTERVAL=1
 export OC_IDLE_TIMEOUT=600
 export OC_SKIP_PERMISSIONS=0
-export OC_RELAY_SINGLE_ATTEMPT=0
+export OC_OUTSOURCE_SINGLE_ATTEMPT=0
 export CLAUDE_PLUGIN_DATA="$WORK/ignored-claude-data"
 export PLUGIN_DATA="$WORK/ignored-plugin-data"
 mkdir -p "$TMPDIR" "$HOME"
@@ -92,7 +92,7 @@ case "${1:-}" in
         fi
         printf '%s\0' "$@" > "$OC_STUB_ARGS_FILE"
         printf '%s\n' "$PWD" > "$OC_STUB_CWD_FILE"
-        printf '%s\n' "${OC_RELAY_SINGLE_ATTEMPT:-0}" > "$OC_STUB_MODE_FILE"
+        printf '%s\n' "${OC_OUTSOURCE_SINGLE_ATTEMPT:-0}" > "$OC_STUB_MODE_FILE"
         if [ "${OC_STUB_SLEEP:-0}" = "1" ]; then
           printf 'started\n' > "$OC_STUB_STARTED_FILE"
           trap 'printf "term\n" > "$OC_STUB_STOPPED_FILE"; exit 143' TERM
@@ -173,25 +173,25 @@ out="$(bash "$SCRIPTS/oc-sub.sh" --dir "$REPO" --quiet --model kimi "m")"
 expect_has "model family skips suffixed variants" "$out" "STUB_MODEL=opencode/kimi-k3;"
 out="$(bash "$SCRIPTS/oc-sub.sh" --dir "$REPO" --quiet --model some-model "m")"
 expect_has "bare subscription model gets provider prefix" "$out" "STUB_MODEL=opencode/some-model;"
-printf '{"aliases": {"api": {"mine": "openai/gpt-5.4"}, "sub": {"glm": "glm-5.9", "mine": "opencode-go/kimi-k3"}}}\n' > "$RELAY_MODEL_CONFIG"
+printf '{"aliases": {"api": {"mine": "openai/gpt-5.4"}, "sub": {"glm": "glm-5.9", "mine": "opencode-go/kimi-k3"}}}\n' > "$OUTSOURCE_MODEL_CONFIG"
 out="$(bash "$SCRIPTS/oc-api.sh" --dir "$REPO" --quiet --model mine "m")"
 expect_has "API config alias supports a full provider ID" "$out" "STUB_MODEL=openai/gpt-5.4;"
 rc=0
 bash "$SCRIPTS/oc-sub.sh" --dir "$REPO" --quiet --model minimax "m" >/dev/null 2>&1 || rc=$?
 if [ "$rc" -eq 2 ]; then ok "missing model catalog match refuses"; else bad "missing model catalog match refuses"; fi
-printf '{"aliases": {"sub": {"glm": "glm-5.9", "mine": "opencode-go/kimi-k3"}}}\n' > "$RELAY_MODEL_CONFIG"
+printf '{"aliases": {"sub": {"glm": "glm-5.9", "mine": "opencode-go/kimi-k3"}}}\n' > "$OUTSOURCE_MODEL_CONFIG"
 out="$(bash "$SCRIPTS/oc-sub.sh" --dir "$REPO" --quiet --go --model glm "m")"
 expect_has "config alias overrides built-in under selected gateway" "$out" "STUB_MODEL=opencode-go/glm-5.9;"
 out="$(bash "$SCRIPTS/oc-sub.sh" --dir "$REPO" --quiet --model mine "m")"
 expect_has "config alias supports a full provider ID" "$out" "STUB_MODEL=opencode-go/kimi-k3;"
 printf '{"aliases": {"sub": {"glm": "glm-5.9"}}}\n' > "$WORK/compat-model-config.json"
-out="$(RELAY_MODEL_CONFIG='' OC_HELPER_CONFIG="$WORK/compat-model-config.json" bash "$SCRIPTS/oc-sub.sh" --dir "$REPO" --quiet --model glm "m")"
+out="$(OUTSOURCE_MODEL_CONFIG='' OC_HELPER_CONFIG="$WORK/compat-model-config.json" bash "$SCRIPTS/oc-sub.sh" --dir "$REPO" --quiet --model glm "m")"
 expect_has "legacy OpenCode model-config override remains supported" "$out" "STUB_MODEL=opencode/glm-5.9;"
-printf '{not json\n' > "$RELAY_MODEL_CONFIG"
+printf '{not json\n' > "$OUTSOURCE_MODEL_CONFIG"
 rc=0
 bash "$SCRIPTS/oc-sub.sh" --dir "$REPO" --quiet --model glm "m" >/dev/null 2>&1 || rc=$?
 if [ "$rc" -eq 2 ]; then ok "malformed model config refuses"; else bad "malformed model config refuses"; fi
-python3 -c 'import os; os.unlink(os.environ["RELAY_MODEL_CONFIG"])'
+python3 -c 'import os; os.unlink(os.environ["OUTSOURCE_MODEL_CONFIG"])'
 out="$(OC_STUB_CFG_MODEL=opencode/kimi-k3 bash "$SCRIPTS/oc-sub.sh" --dir "$REPO" --quiet --go "m")"
 expect_has "Go gateway moves configured default model" "$out" "STUB_MODEL=opencode-go/kimi-k3;"
 rc=0
@@ -230,12 +230,12 @@ OC_STUB_STDERR=1 bash "$SCRIPTS/oc-api.sh" --dir "$REPO" --quiet --session ses_s
 expect_has "standalone stdout keeps OpenCode output and session trailer" "$(cat "$stream_out")" "STUB_OK"
 expect_absent "standalone stdout excludes diagnostics" "$(cat "$stream_out")" "STUB_STDERR"
 expect_has "standalone stderr keeps OpenCode diagnostics" "$(cat "$stream_err")" "STUB_STDERR"
-expect_absent "standalone call omits managed completion status" "$(cat "$stream_err")" "[relay-completion]"
+expect_absent "standalone call omits managed completion status" "$(cat "$stream_err")" "[outsource-completion]"
 rc=0
 OC_STUB_EXIT=19 bash "$SCRIPTS/oc-api.sh" --dir "$REPO" --quiet --session ses_nonzero "nonzero" >/dev/null 2>&1 || rc=$?
 if [ "$rc" -eq 19 ]; then ok "standalone wrapper propagates OpenCode exit status"; else bad "standalone wrapper propagates OpenCode exit status"; fi
 
-job="$SCRIPTS/relay-job.py"
+job="$SCRIPTS/outsource-job.py"
 rc=0
 error="$(python3 "$job" run --backend codex --route sub --stdin </dev/null 2>&1)" || rc=$?
 if [ "$rc" -ne 0 ]; then
@@ -251,25 +251,25 @@ python3 "$job" run --backend opencode --route api --go --stdin </dev/null >/dev/
 if [ "$rc" -eq 2 ]; then ok "subscription gateway flags reject the API route"; else bad "subscription gateway flags reject the API route"; fi
 
 out="$(OC_STUB_SESSIONS=1 OC_STUB_TITLE='own session task' bash "$SCRIPTS/oc-sub.sh" --dir "$REPO" --quiet "own session task")"
-expect_has "wrapper session trailer names its own session" "$out" "[relay-session] id=ses_mine"
+expect_has "wrapper session trailer names its own session" "$out" "[outsource-session] id=ses_mine"
 expect_absent "wrapper session trailer ignores another session" "$out" "ses_other"
-expect_absent "standalone wrapper omits relay completion trailer" "$out" "[relay-completion]"
+expect_absent "standalone wrapper omits the completion trailer" "$out" "[outsource-completion]"
 out="$(OC_STUB_SESSIONS=1 bash "$SCRIPTS/oc-sub.sh" --dir "$REPO" --quiet --resume-latest "latest session task")"
-expect_has "latest-session shortcut resumes the recorded session" "$out" "[relay-session] id=ses_mine"
+expect_has "latest-session shortcut resumes the recorded session" "$out" "[outsource-session] id=ses_mine"
 expect_argv "latest-session shortcut passes an exact session argument" "$OC_STUB_ARGS_FILE" \
   run --agent plan --format default -s ses_mine "latest session task"
 
-out="$(OC_STUB_SESSIONS=1 python3 "$job" run --backend opencode --route sub --wait --dir "$REPO" --label "relay title smoke" --stdin <<'RELAY_TASK_EOF'
+out="$(OC_STUB_SESSIONS=1 python3 "$job" run --backend opencode --route sub --wait --dir "$REPO" --label "outsource title smoke" --stdin <<'OUTSOURCE_TASK_EOF'
 foreground job
-RELAY_TASK_EOF
+OUTSOURCE_TASK_EOF
 )"
 expect_has "foreground manager job streams wrapper output" "$out" "STUB_OK"
-expect_has "manager records exact backend session" "$out" "[relay-session] id=ses_mine"
+expect_has "manager records exact backend session" "$out" "[outsource-session] id=ses_mine"
 title="$(cat "$OC_STUB_TITLE_FILE")"
-if printf '%s' "$title" | python3 -c 'import re,sys; sys.exit(0 if re.search(r"\[relay:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\]",sys.stdin.read()) else 1)'; then
-  ok "fresh OpenCode title includes relay job identity"
+if printf '%s' "$title" | python3 -c 'import re,sys; sys.exit(0 if re.search(r"\[outsource:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\]",sys.stdin.read()) else 1)'; then
+  ok "fresh OpenCode title includes the job ID"
 else
-  bad "fresh OpenCode title includes relay job identity"
+  bad "fresh OpenCode title includes the job ID"
 fi
 
 task_file="$WORK/background-task.txt"
@@ -292,12 +292,12 @@ expect_has "managed job stores the discovered backend session" "$json_status" '"
 expect_has "managed wrapper receives the one-attempt marker" "$(cat "$OC_STUB_MODE_FILE")" "1"
 managed_stderr="$(python3 "$job" result "$jid" --stderr 2>/dev/null)"
 expect_has "managed stderr preserves OpenCode diagnostics" "$managed_stderr" "STUB_STDERR"
-expect_has "managed stderr reports completion to the supervisor" "$managed_stderr" "[relay-completion] finish="
+expect_has "managed stderr reports completion to the supervisor" "$managed_stderr" "[outsource-completion] finish="
 
 export OC_STUB_SLEEP=1
-cid="$(python3 "$job" run --backend opencode --route sub --dir "$REPO" --label "cancel smoke" --stdin 2>/dev/null <<'RELAY_TASK_EOF'
+cid="$(python3 "$job" run --backend opencode --route sub --dir "$REPO" --label "cancel smoke" --stdin 2>/dev/null <<'OUTSOURCE_TASK_EOF'
 sleepy
-RELAY_TASK_EOF
+OUTSOURCE_TASK_EOF
 )"
 unset OC_STUB_SLEEP
 i=0

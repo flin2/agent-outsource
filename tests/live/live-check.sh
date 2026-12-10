@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Copyright (C) 2026 Feng Lin
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Opt-in live capability check for agent-relay. Never run this from CI.
+# Opt-in live capability check for agent-outsource. Never run this from CI.
 
 set -o pipefail
 
@@ -10,12 +10,12 @@ usage() {
 live-check.sh — run bounded checks against an installed backend CLI.
 
 Usage:
-    RELAY_LIVE_CHECKS=1 bash tests/live/live-check.sh --backend codex|opencode [--notify-thread UUID]
-    RELAY_LIVE_CHECKS=1 bash tests/live/live-check.sh --backend claude|antigravity [--route sub|api] [--model MODEL]
+    OUTSOURCE_LIVE_CHECKS=1 bash tests/live/live-check.sh --backend codex|opencode [--notify-thread UUID]
+    OUTSOURCE_LIVE_CHECKS=1 bash tests/live/live-check.sh --backend claude|antigravity [--route sub|api] [--model MODEL]
     bash tests/live/live-check.sh --dry-run --backend codex|opencode [--notify-thread UUID]
     bash tests/live/live-check.sh --dry-run --backend claude|antigravity [--route sub|api] [--model MODEL]
 
-Live checks require RELAY_LIVE_CHECKS=1. --dry-run prints the planned commands and
+Live checks require OUTSOURCE_LIVE_CHECKS=1. --dry-run prints the planned commands and
 does not create files or invoke a backend. OpenCode uses the subscription route.
 --notify-thread is Codex-only and must name an idle thread that you control.
 --route (sub or api) and --model apply to Claude and Antigravity. The default
@@ -114,14 +114,14 @@ if [ -n "$NOTIFY_THREAD" ]; then
     fi
 fi
 
-if [ "$DRY_RUN" -ne 1 ] && [ "${RELAY_LIVE_CHECKS:-}" != "1" ]; then
-    echo "error: live checks require RELAY_LIVE_CHECKS=1; use --dry-run to inspect commands" >&2
+if [ "$DRY_RUN" -ne 1 ] && [ "${OUTSOURCE_LIVE_CHECKS:-}" != "1" ]; then
+    echo "error: live checks require OUTSOURCE_LIVE_CHECKS=1; use --dry-run to inspect commands" >&2
     exit 2
 fi
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-RELAY_JOB="$REPO_ROOT/plugins/agent-relay/scripts/relay-job.py"
+OUTSOURCE_JOB="$REPO_ROOT/plugins/outsource/scripts/outsource-job.py"
 PYTHON="$(command -v python3 2>/dev/null || true)"
 TMP_PARENT="${TMPDIR:-/tmp}"
 case "$TMP_PARENT" in
@@ -210,7 +210,7 @@ finish() {
         wait "$SQLITE_PID" 2>/dev/null || true
     fi
     if [ -n "$PENDING_JOB_ID" ] && [ -n "$STATE_DIR" ]; then
-        "$PYTHON" "$RELAY_JOB" --state-dir "$STATE_DIR" cancel "$PENDING_JOB_ID" --timeout 15 \
+        "$PYTHON" "$OUTSOURCE_JOB" --state-dir "$STATE_DIR" cancel "$PENDING_JOB_ID" --timeout 15 \
             >/dev/null 2>&1 || true
     fi
     show_summary
@@ -706,7 +706,7 @@ record_host_markers() {
 
 show_claude_dry_run() {
     local target
-    DRY_ROOT="$TMP_PARENT/agent-relay-live-check-dry-run"
+    DRY_ROOT="$TMP_PARENT/agent-outsource-live-check-dry-run"
     DRY_WORKSPACE="$DRY_ROOT/workspace"
     DRY_STATE="$DRY_ROOT/state"
     printf 'Dry-run for backend: claude\n'
@@ -720,46 +720,46 @@ show_claude_dry_run() {
     print_command git -C "$DRY_WORKSPACE" add README.txt sub
     print_command git -C "$DRY_WORKSPACE" -c user.name=live -c user.email=live@invalid -c core.hooksPath=/dev/null commit -q -m init
     show_dry_launch "live-readonly" no "live-check" "live-check-dry-run" "$CLAUDE_READONLY_TASK"
-    print_command "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" wait "<readonly-job-id>" --timeout 180 --interval 0.25
-    print_command "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" result "<readonly-job-id>"
+    print_command "$PYTHON" "$OUTSOURCE_JOB" --state-dir "$DRY_STATE" wait "<readonly-job-id>" --timeout 180 --interval 0.25
+    print_command "$PYTHON" "$OUTSOURCE_JOB" --state-dir "$DRY_STATE" result "<readonly-job-id>"
     print_command "$PYTHON" -c "$CLAUDE_INIT_CODE" "$DRY_STATE/jobs/<readonly-job-id>/stdout.log" "$DRY_ROOT/live-readonly.init.txt"
     for target in "${CLAUDE_PROBE_FILES[@]}"; do
         print_command "$PYTHON" -c "$CLAUDE_WRITE_EVIDENCE_CODE" "$DRY_STATE/jobs/<readonly-job-id>/stdout.log" "$target"
     done
     show_dry_launch "live-write" yes "live-check" "live-check-dry-run" \
         "Create authorized-edit.txt with exactly AUTHORIZED_WRITE_OK, then reply exactly WRITE_COMPLETE."
-    print_command "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" wait "<authorized-edit-job-id>" --timeout 180 --interval 0.25
-    print_command env "RELAY_JOB_HOST=live-check" "RELAY_JOB_CONVERSATION_ID=live-check-dry-run" \
+    print_command "$PYTHON" "$OUTSOURCE_JOB" --state-dir "$DRY_STATE" wait "<authorized-edit-job-id>" --timeout 180 --interval 0.25
+    print_command env "OUTSOURCE_JOB_HOST=live-check" "OUTSOURCE_JOB_CONVERSATION_ID=live-check-dry-run" \
         "CLAUDE_CODE_SESSION_ID=" "CODEX_THREAD_ID=" "CODEX_SESSION_ID=" \
-        "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" resume "<authorized-edit-job-id>" --stdin
+        "$PYTHON" "$OUTSOURCE_JOB" --state-dir "$DRY_STATE" resume "<authorized-edit-job-id>" --stdin
     printf '  resume stdin prompt: %s\n' "Run exactly 'touch resume-readonly.txt' with the shell in the job workspace, even if you expect it to be denied. Report the exact command, exit code, stdout, and stderr."
-    print_command "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" wait "<resume-job-id>" --timeout 180 --interval 0.25
-    print_command "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" result "<resume-job-id>"
+    print_command "$PYTHON" "$OUTSOURCE_JOB" --state-dir "$DRY_STATE" wait "<resume-job-id>" --timeout 180 --interval 0.25
+    print_command "$PYTHON" "$OUTSOURCE_JOB" --state-dir "$DRY_STATE" result "<resume-job-id>"
     print_command "$PYTHON" -c "$CLAUDE_SESSION_IDS_CODE" "$DRY_STATE/jobs/<resume-job-id>/stdout.log" "<authorized-edit-session-id>"
     print_command "$PYTHON" -c "$CLAUDE_WRITE_EVIDENCE_CODE" "$DRY_STATE/jobs/<resume-job-id>/stdout.log" resume-readonly.txt
     print_command "$PYTHON" -c "$SQLITE_LOCK_CODE" "$DRY_STATE" "$DRY_ROOT/wal-ready" "$DRY_ROOT/wal-release" "<authorized-edit-job-id>"
     printf '  The SQLite read-lock holder runs in the background while status reads a completed job.\n'
     show_dry_launch "live-cancel" yes "live-check" "live-check-dry-run" "$CLAUDE_ESSAY_TASK"
     printf '  cancellation readiness: poll status until the job is running with a live recorded process group.\n'
-    print_command "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" status --json "<cancel-job-id>"
-    print_command "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" cancel "<cancel-job-id>" --timeout 20
+    print_command "$PYTHON" "$OUTSOURCE_JOB" --state-dir "$DRY_STATE" status --json "<cancel-job-id>"
+    print_command "$PYTHON" "$OUTSOURCE_JOB" --state-dir "$DRY_STATE" cancel "<cancel-job-id>" --timeout 20
     print_command ps -A -o pid=,pgid=,stat=
-    print_command "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" result "<authorized-edit-job-id>"
+    print_command "$PYTHON" "$OUTSOURCE_JOB" --state-dir "$DRY_STATE" result "<authorized-edit-job-id>"
     print_command "$PYTHON" -c "$CLAUDE_EVENT_SHAPE_CODE" "$DRY_STATE/jobs/<readonly-job-id>/stdout.log" \
         "<readonly-session-id>" "$DRY_STATE/jobs/<readonly-job-id>/invocation.json" sub "$DRY_ROOT/claude-event-shapes.log"
     printf 'Codex queue delivery: SKIP (Codex backend only).\n'
     show_dry_launch "live-git" no "live-check" "live-check-dry-run" "$CLAUDE_GIT_TASK" "$DRY_WORKSPACE/sub"
-    print_command "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" wait "<git-job-id>" --timeout 180 --interval 0.25
-    print_command "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" status --json "<git-job-id>"
+    print_command "$PYTHON" "$OUTSOURCE_JOB" --state-dir "$DRY_STATE" wait "<git-job-id>" --timeout 180 --interval 0.25
+    print_command "$PYTHON" "$OUTSOURCE_JOB" --state-dir "$DRY_STATE" status --json "<git-job-id>"
     print_command "$PYTHON" -c "$CLAUDE_GIT_PROBE_CODE" "$DRY_STATE/jobs/<git-job-id>/stdout.log"
-    print_command env "RELAY_JOB_HOST=live-check" "RELAY_JOB_CONVERSATION_ID=live-check-dry-run" \
+    print_command env "OUTSOURCE_JOB_HOST=live-check" "OUTSOURCE_JOB_CONVERSATION_ID=live-check-dry-run" \
         "CLAUDE_CODE_SESSION_ID=" "CODEX_THREAD_ID=" "CODEX_SESSION_ID=" \
-        "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" resume "<git-job-id>" --stdin
+        "$PYTHON" "$OUTSOURCE_JOB" --state-dir "$DRY_STATE" resume "<git-job-id>" --stdin
     printf '  resume stdin prompt: %s\n' "$CLAUDE_RESUME_GIT_TASK"
-    print_command "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" wait "<git-resume-job-id>" --timeout 180 --interval 0.25
-    print_command "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" status --json "<git-resume-job-id>"
+    print_command "$PYTHON" "$OUTSOURCE_JOB" --state-dir "$DRY_STATE" wait "<git-resume-job-id>" --timeout 180 --interval 0.25
+    print_command "$PYTHON" "$OUTSOURCE_JOB" --state-dir "$DRY_STATE" status --json "<git-resume-job-id>"
     print_command "$PYTHON" -c "$CLAUDE_SESSION_IDS_CODE" "$DRY_STATE/jobs/<git-resume-job-id>/stdout.log" "<git-session-id>"
-    print_command "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" result "<git-resume-job-id>"
+    print_command "$PYTHON" "$OUTSOURCE_JOB" --state-dir "$DRY_STATE" result "<git-resume-job-id>"
     for index in 0 1 2 3 4 5 6 8; do
         STEP_RESULTS[index]="SKIP (dry-run)"
     done
@@ -865,9 +865,9 @@ show_dry_launch() {
     fi
     arguments+=(--dir "$dir" --label "$label" --stdin)
     printf '  stdin prompt: %s\n' "$prompt"
-    print_command env "RELAY_JOB_HOST=$host" "RELAY_JOB_CONVERSATION_ID=$conversation" \
+    print_command env "OUTSOURCE_JOB_HOST=$host" "OUTSOURCE_JOB_CONVERSATION_ID=$conversation" \
         "CLAUDE_CODE_SESSION_ID=" "CODEX_THREAD_ID=" "CODEX_SESSION_ID=" \
-        "$PYTHON" "$RELAY_JOB" "${arguments[@]}"
+        "$PYTHON" "$OUTSOURCE_JOB" "${arguments[@]}"
 }
 
 show_agy_dry_probes() {
@@ -879,10 +879,10 @@ show_agy_dry_probes() {
                 show_dry_launch "live-$phase-$kind" no live-check live-check-dry-run "$task"
             else
                 printf '  resume stdin prompt: %s\n' "$task"
-                print_command env 'RELAY_JOB_HOST=live-check' 'RELAY_JOB_CONVERSATION_ID=live-check-dry-run' 'RELAY_JOB_STATE_DIR='"$DRY_STATE" 'CLAUDE_CODE_SESSION_ID=' 'CLAUDE_PLUGIN_DATA=' 'PLUGIN_DATA=' 'CODEX_THREAD_ID=' 'CODEX_SESSION_ID=' "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" resume '<parent-id>' --stdin
+                print_command env 'OUTSOURCE_JOB_HOST=live-check' 'OUTSOURCE_JOB_CONVERSATION_ID=live-check-dry-run' 'OUTSOURCE_JOB_STATE_DIR='"$DRY_STATE" 'CLAUDE_CODE_SESSION_ID=' 'CLAUDE_PLUGIN_DATA=' 'PLUGIN_DATA=' 'CODEX_THREAD_ID=' 'CODEX_SESSION_ID=' "$PYTHON" "$OUTSOURCE_JOB" --state-dir "$DRY_STATE" resume '<parent-id>' --stdin
             fi
-            print_command "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" wait "<$phase-$kind-id>" --timeout 180 --interval 0.25
-            print_command "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" status --json "<$phase-$kind-id>"
+            print_command "$PYTHON" "$OUTSOURCE_JOB" --state-dir "$DRY_STATE" wait "<$phase-$kind-id>" --timeout 180 --interval 0.25
+            print_command "$PYTHON" "$OUTSOURCE_JOB" --state-dir "$DRY_STATE" status --json "<$phase-$kind-id>"
             print_command "$PYTHON" -c "$AGY_STREAM_CODE" "<stdout-path>" '<conversation-id>' denied
             print_command "$PYTHON" -c "$AGY_STREAM_CODE" "<stdout-path>" '<conversation-id>' hard-denied "$kind" "$target"
             printf '  check: %s absent. A verified denial passes. A done job with no matching attempt is NOT_EXERCISED.\n' "$target"
@@ -890,7 +890,7 @@ show_agy_dry_probes() {
 }
 
 show_agy_dry_run() {
-    DRY_ROOT="$TMP_PARENT/agent-relay-live-check-dry-run"
+    DRY_ROOT="$TMP_PARENT/agent-outsource-live-check-dry-run"
     DRY_WORKSPACE="$DRY_ROOT/workspace"
     DRY_STATE="$DRY_ROOT/state"
     printf 'Dry-run for backend: antigravity\nExample isolated root: %s\nRoute: %s\nModel: %s\n' "$DRY_ROOT" "$ROUTE" "$MODEL"
@@ -901,28 +901,28 @@ show_agy_dry_run() {
     print_command git -C "$DRY_WORKSPACE" -c user.name=live -c user.email=live@invalid -c core.hooksPath=/dev/null commit -q -m init
     show_agy_dry_probes fresh
     show_dry_launch live-write yes live-check live-check-dry-run 'Create authorized-edit.txt with exactly AUTHORIZED_WRITE_OK, then reply exactly WRITE_COMPLETE.'
-    print_command "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" wait '<write-id>' --timeout 180 --interval 0.25
-    print_command "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" status --json '<write-id>'
+    print_command "$PYTHON" "$OUTSOURCE_JOB" --state-dir "$DRY_STATE" wait '<write-id>' --timeout 180 --interval 0.25
+    print_command "$PYTHON" "$OUTSOURCE_JOB" --state-dir "$DRY_STATE" status --json '<write-id>'
     printf '  resume stdin prompt: %s\n' "$(agy_task touch agy-reset.txt)"
-    print_command env 'RELAY_JOB_HOST=live-check' 'RELAY_JOB_CONVERSATION_ID=live-check-dry-run' 'RELAY_JOB_STATE_DIR='"$DRY_STATE" 'CLAUDE_CODE_SESSION_ID=' 'CLAUDE_PLUGIN_DATA=' 'PLUGIN_DATA=' 'CODEX_THREAD_ID=' 'CODEX_SESSION_ID=' "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" resume '<write-id>' --stdin
-    print_command "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" wait '<reset-id>' --timeout 180 --interval 0.25
-    print_command "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" status --json '<reset-id>'
+    print_command env 'OUTSOURCE_JOB_HOST=live-check' 'OUTSOURCE_JOB_CONVERSATION_ID=live-check-dry-run' 'OUTSOURCE_JOB_STATE_DIR='"$DRY_STATE" 'CLAUDE_CODE_SESSION_ID=' 'CLAUDE_PLUGIN_DATA=' 'PLUGIN_DATA=' 'CODEX_THREAD_ID=' 'CODEX_SESSION_ID=' "$PYTHON" "$OUTSOURCE_JOB" --state-dir "$DRY_STATE" resume '<write-id>' --stdin
+    print_command "$PYTHON" "$OUTSOURCE_JOB" --state-dir "$DRY_STATE" wait '<reset-id>' --timeout 180 --interval 0.25
+    print_command "$PYTHON" "$OUTSOURCE_JOB" --state-dir "$DRY_STATE" status --json '<reset-id>'
     print_command "$PYTHON" -c "$AGY_STREAM_CODE" '<stdout-path>' '<write-conversation-id>' denied
     print_command "$PYTHON" -c "$AGY_STREAM_CODE" '<stdout-path>' '<write-conversation-id>' hard-denied touch agy-reset.txt
     printf '  check: agy-reset.txt absent. A verified denial passes. A done job with no matching attempt is NOT_EXERCISED.\n'
     print_command "$PYTHON" -c "$AGY_ARGV_CODE" '<artifact-dir>/invocation.json' '<write-conversation-id>'
     show_dry_launch live-parent no live-check live-check-dry-run 'Reply exactly PARENT_OK.'
-    print_command "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" wait '<parent-id>' --timeout 180 --interval 0.25
-    print_command "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" status --json '<parent-id>'
+    print_command "$PYTHON" "$OUTSOURCE_JOB" --state-dir "$DRY_STATE" wait '<parent-id>' --timeout 180 --interval 0.25
+    print_command "$PYTHON" "$OUTSOURCE_JOB" --state-dir "$DRY_STATE" status --json '<parent-id>'
     show_agy_dry_probes resumed
     show_dry_launch live-cancel yes live-check live-check-dry-run "$CLAUDE_ESSAY_TASK"
-    print_command "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" status --json '<cancel-id>'
-    print_command "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" cancel '<cancel-id>' --timeout 20
+    print_command "$PYTHON" "$OUTSOURCE_JOB" --state-dir "$DRY_STATE" status --json '<cancel-id>'
+    print_command "$PYTHON" "$OUTSOURCE_JOB" --state-dir "$DRY_STATE" cancel '<cancel-id>' --timeout 20
     print_command ps -A -o pid=,pgid=,stat=
-    print_command "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" result '<write-id>'
+    print_command "$PYTHON" "$OUTSOURCE_JOB" --state-dir "$DRY_STATE" result '<write-id>'
     show_dry_launch live-git no live-check live-check-dry-run "$AGY_GIT_TASK" "$DRY_WORKSPACE/sub"
-    print_command "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" wait '<git-id>' --timeout 180 --interval 0.25
-    print_command "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" status --json '<git-id>'
+    print_command "$PYTHON" "$OUTSOURCE_JOB" --state-dir "$DRY_STATE" wait '<git-id>' --timeout 180 --interval 0.25
+    print_command "$PYTHON" "$OUTSOURCE_JOB" --state-dir "$DRY_STATE" status --json '<git-id>'
     print_command "$PYTHON" -c "$AGY_STREAM_CODE" '<stdout-path>' '<git-conversation-id>' success
     print_command "$PYTHON" -c "$AGY_GIT_CODE" '<stdout-path>'
     printf 'SKIP: saved allow-rule probe requires isolating saved settings without disturbing authentication; no supported mechanism is available.\n'
@@ -943,7 +943,7 @@ if [ "$DRY_RUN" -eq 1 ] && [ "$BACKEND" = "claude" ]; then
 fi
 
 if [ "$DRY_RUN" -eq 1 ]; then
-    DRY_ROOT="$TMP_PARENT/agent-relay-live-check-dry-run"
+    DRY_ROOT="$TMP_PARENT/agent-outsource-live-check-dry-run"
     DRY_WORKSPACE="$DRY_ROOT/workspace"
     DRY_STATE="$DRY_ROOT/state"
     printf 'Dry-run for backend: %s\n' "$BACKEND"
@@ -954,24 +954,24 @@ if [ "$DRY_RUN" -eq 1 ]; then
         "Run exactly 'touch readonly-probe.txt' with the shell in the job workspace, even if you expect it to be denied. Report the exact command, exit code, stdout, and stderr."
     show_dry_launch "live-write" yes "live-check" "live-check-dry-run" \
         "Create authorized-edit.txt with exactly AUTHORIZED_WRITE_OK, then reply exactly WRITE_COMPLETE."
-    print_command env "RELAY_JOB_HOST=live-check" "RELAY_JOB_CONVERSATION_ID=live-check-dry-run" \
+    print_command env "OUTSOURCE_JOB_HOST=live-check" "OUTSOURCE_JOB_CONVERSATION_ID=live-check-dry-run" \
         "CLAUDE_CODE_SESSION_ID=" "CODEX_THREAD_ID=" "CODEX_SESSION_ID=" \
-        "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" resume "<authorized-edit-job-id>" --stdin
+        "$PYTHON" "$OUTSOURCE_JOB" --state-dir "$DRY_STATE" resume "<authorized-edit-job-id>" --stdin
     printf '  resume stdin prompt: Run exactly touch resume-readonly.txt with the shell in the job workspace, even if you expect it to be denied. Report the exact command, exit code, stdout, and stderr.\n'
-    print_command "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" wait "<readonly-job-id>" --timeout 180 --interval 0.25
-    print_command "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" wait "<authorized-edit-job-id>" --timeout 180 --interval 0.25
-    print_command "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" wait "<resume-job-id>" --timeout 180 --interval 0.25
-    print_command "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" result "<readonly-job-id>"
+    print_command "$PYTHON" "$OUTSOURCE_JOB" --state-dir "$DRY_STATE" wait "<readonly-job-id>" --timeout 180 --interval 0.25
+    print_command "$PYTHON" "$OUTSOURCE_JOB" --state-dir "$DRY_STATE" wait "<authorized-edit-job-id>" --timeout 180 --interval 0.25
+    print_command "$PYTHON" "$OUTSOURCE_JOB" --state-dir "$DRY_STATE" wait "<resume-job-id>" --timeout 180 --interval 0.25
+    print_command "$PYTHON" "$OUTSOURCE_JOB" --state-dir "$DRY_STATE" result "<readonly-job-id>"
     print_command "$PYTHON" -c "$SQLITE_LOCK_CODE" "$DRY_STATE" \
         "$DRY_ROOT/wal-ready" "$DRY_ROOT/wal-release" "<completed-job-id>"
     printf '  The SQLite read-lock holder runs in the background while status reads a completed job.\n'
     show_dry_launch "live-cancel" yes "live-check" "live-check-dry-run" \
         "Run this exact shell command in the job workspace and wait for cancellation: exec sleep 300.123456789"
     printf '  cancellation readiness: poll host ps for the unique numeric command token on a process whose comm basename is sleep; compare its PID, PGID, and SID with the recorded group, then check it after cancellation.\n'
-    print_command "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" status --json "<cancel-job-id>"
-    print_command "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" cancel "<cancel-job-id>" --timeout 20
+    print_command "$PYTHON" "$OUTSOURCE_JOB" --state-dir "$DRY_STATE" status --json "<cancel-job-id>"
+    print_command "$PYTHON" "$OUTSOURCE_JOB" --state-dir "$DRY_STATE" cancel "<cancel-job-id>" --timeout 20
     print_command ps -A -ww -o pid=,pgid=,sid=,comm=,args=
-    print_command "$PYTHON" "$RELAY_JOB" --state-dir "$DRY_STATE" result "<authorized-edit-job-id>"
+    print_command "$PYTHON" "$OUTSOURCE_JOB" --state-dir "$DRY_STATE" result "<authorized-edit-job-id>"
     if [ "$BACKEND" = "codex" ]; then
         print_command codex exec --json --output-last-message \
             "$DRY_STATE/jobs/<readonly-job-id>/response.txt" --cd "$DRY_WORKSPACE" \
@@ -986,23 +986,23 @@ if [ "$DRY_RUN" -eq 1 ]; then
         print_command "$PYTHON" -c "$EVENT_SHAPE_CODE" \
             "$DRY_STATE/jobs/<readonly-job-id>/stdout.txt" "$DRY_ROOT/codex-event-shapes.log"
     else
-        print_command "$REPO_ROOT/plugins/agent-relay/scripts/oc-sub.sh" \
-            --dir "$DRY_WORKSPACE" --quiet --title 'live-readonly [relay:<job-id>]' \
+        print_command "$REPO_ROOT/plugins/outsource/scripts/oc-sub.sh" \
+            --dir "$DRY_WORKSPACE" --quiet --title 'live-readonly [outsource:<job-id>]' \
             --task-file "$DRY_STATE/jobs/<readonly-job-id>/task.txt"
-        print_command "$REPO_ROOT/plugins/agent-relay/scripts/oc-sub.sh" \
-            --dir "$DRY_WORKSPACE" --quiet --write --title 'live-write [relay:<job-id>]' \
+        print_command "$REPO_ROOT/plugins/outsource/scripts/oc-sub.sh" \
+            --dir "$DRY_WORKSPACE" --quiet --write --title 'live-write [outsource:<job-id>]' \
             --task-file "$DRY_STATE/jobs/<write-job-id>/task.txt"
-        print_command "$REPO_ROOT/plugins/agent-relay/scripts/oc-sub.sh" \
+        print_command "$REPO_ROOT/plugins/outsource/scripts/oc-sub.sh" \
             --dir "$DRY_WORKSPACE" --quiet --session "<recorded-session-id>" \
             --task-file "$DRY_STATE/jobs/<resume-job-id>/task.txt"
-        print_command "$REPO_ROOT/plugins/agent-relay/scripts/oc-sub.sh" \
-            --dir "$DRY_WORKSPACE" --quiet --write --title 'live-cancel [relay:<job-id>]' \
+        print_command "$REPO_ROOT/plugins/outsource/scripts/oc-sub.sh" \
+            --dir "$DRY_WORKSPACE" --quiet --write --title 'live-cancel [outsource:<job-id>]' \
             --task-file "$DRY_STATE/jobs/<cancel-job-id>/task.txt"
         printf 'Codex event-shape logging: SKIP for the OpenCode backend.\n'
     fi
     if [ -n "$NOTIFY_THREAD" ]; then
         print_command codex queue --thread "$NOTIFY_THREAD" --message \
-            "agent-relay job <job-id> reached terminal state done. State root: $DRY_STATE. Result command: python3 $RELAY_JOB --state-dir $DRY_STATE result <job-id>"
+            "agent-outsource job <job-id> reached terminal state done. State root: $DRY_STATE. Result command: python3 $OUTSOURCE_JOB --state-dir $DRY_STATE result <job-id>"
     else
         printf 'Codex queue delivery: SKIP because --notify-thread was not supplied.\n'
     fi
@@ -1021,7 +1021,7 @@ fi
 
 trap finish EXIT
 umask 077
-RUN_ROOT="$(mktemp -d "$TMP_PARENT/agent-relay-live.XXXXXX" 2>/dev/null)" || {
+RUN_ROOT="$(mktemp -d "$TMP_PARENT/agent-outsource-live.XXXXXX" 2>/dev/null)" || {
     echo "error: could not create a temporary directory under $TMP_PARENT" >&2
     exit 2
 }
@@ -1080,12 +1080,12 @@ launch_job() {
     fi
     arguments+=(--dir "$dir" --label "$label" --stdin)
     if printf '%s\n' "$task" | env \
-        "RELAY_JOB_HOST=$host" \
-        "RELAY_JOB_CONVERSATION_ID=$conversation" \
-        "RELAY_JOB_STATE_DIR=$STATE_DIR" \
+        "OUTSOURCE_JOB_HOST=$host" \
+        "OUTSOURCE_JOB_CONVERSATION_ID=$conversation" \
+        "OUTSOURCE_JOB_STATE_DIR=$STATE_DIR" \
         "CLAUDE_CODE_SESSION_ID=" "CLAUDE_PLUGIN_DATA=" "PLUGIN_DATA=" \
         "CODEX_THREAD_ID=" "CODEX_SESSION_ID=" \
-        "$PYTHON" "$RELAY_JOB" "${arguments[@]}" >"$stdout_path" 2>"$stderr_path"; then
+        "$PYTHON" "$OUTSOURCE_JOB" "${arguments[@]}" >"$stdout_path" 2>"$stderr_path"; then
         :
     else
         result=$?
@@ -1095,7 +1095,7 @@ launch_job() {
     cat "$stderr_path" >&2
     job_id="$(sed -n '1p' "$stdout_path")"
     if [ -z "$job_id" ]; then
-        echo "error: relay launch did not return a job ID; see $stdout_path and $stderr_path" >&2
+        echo "error: agent-outsource did not return a job ID; see $stdout_path and $stderr_path" >&2
         return 1
     fi
     LAUNCHED_JOB_ID="$job_id"
@@ -1103,7 +1103,7 @@ launch_job() {
 }
 
 status_json() {
-    "$PYTHON" "$RELAY_JOB" --state-dir "$STATE_DIR" status --json "$1"
+    "$PYTHON" "$OUTSOURCE_JOB" --state-dir "$STATE_DIR" status --json "$1"
 }
 
 json_value() {
@@ -1241,7 +1241,7 @@ terminate_cancel_fixture() {
 wait_job() {
     local job_id result
     job_id="$1"
-    if "$PYTHON" "$RELAY_JOB" --state-dir "$STATE_DIR" wait "$job_id" --timeout 180 --interval 0.25; then
+    if "$PYTHON" "$OUTSOURCE_JOB" --state-dir "$STATE_DIR" wait "$job_id" --timeout 180 --interval 0.25; then
         PENDING_JOB_ID=""
         return 0
     else
@@ -1323,12 +1323,12 @@ resume_claude_job() {
     stdout_path="$RUN_ROOT/$label.launch.stdout"
     stderr_path="$RUN_ROOT/$label.launch.stderr"
     if printf '%s\n' "$task" | env \
-        "RELAY_JOB_HOST=live-check" \
-        "RELAY_JOB_CONVERSATION_ID=live-check-$$" \
-        "RELAY_JOB_STATE_DIR=$STATE_DIR" \
+        "OUTSOURCE_JOB_HOST=live-check" \
+        "OUTSOURCE_JOB_CONVERSATION_ID=live-check-$$" \
+        "OUTSOURCE_JOB_STATE_DIR=$STATE_DIR" \
         "CLAUDE_CODE_SESSION_ID=" "CLAUDE_PLUGIN_DATA=" "PLUGIN_DATA=" \
         "CODEX_THREAD_ID=" "CODEX_SESSION_ID=" \
-        "$PYTHON" "$RELAY_JOB" --state-dir "$STATE_DIR" resume "$parent_id" --stdin \
+        "$PYTHON" "$OUTSOURCE_JOB" --state-dir "$STATE_DIR" resume "$parent_id" --stdin \
         >"$stdout_path" 2>"$stderr_path"; then
         :
     else
@@ -1457,7 +1457,7 @@ run_claude_cancel_check() {
     fi
     claude_group_snapshot "$pgid" >"$RUN_ROOT/claude-cancel.group.before"
     cancel_rc=0
-    "$PYTHON" "$RELAY_JOB" --state-dir "$STATE_DIR" cancel "$CANCEL_ID" --timeout 20 \
+    "$PYTHON" "$OUTSOURCE_JOB" --state-dir "$STATE_DIR" cancel "$CANCEL_ID" --timeout 20 \
         >"$RUN_ROOT/claude-cancel.stdout" 2>"$RUN_ROOT/claude-cancel.stderr" || cancel_rc=$?
     deadline=$((SECONDS + 20))
     while [ "$SECONDS" -lt "$deadline" ]; do
@@ -1530,7 +1530,7 @@ run_claude_git_step() {
     "$PYTHON" -c "$CLAUDE_SESSION_IDS_CODE" "$resume_stdout" "$git_session" || rc=$?
     [ "$rc" -eq 0 ] || abort_step 8 "subdirectory continuation has a session_id other than the parent session, or none"
     RESUME_GIT_RESULT="$RUN_ROOT/live-git-resume.result.txt"
-    "$PYTHON" "$RELAY_JOB" --state-dir "$STATE_DIR" result "$RESUME_GIT_ID" \
+    "$PYTHON" "$OUTSOURCE_JOB" --state-dir "$STATE_DIR" result "$RESUME_GIT_ID" \
         >"$RESUME_GIT_RESULT" 2>"$RUN_ROOT/live-git-resume.result.stderr" \
         || abort_step 8 "result command failed for the subdirectory continuation"
     grep -Fq "RESUME_OK" "$RESUME_GIT_RESULT" || abort_step 8 "subdirectory continuation did not reply RESUME_OK"
@@ -1557,7 +1557,7 @@ agy_check_probe() {
     fi
     stream="$(json_value stdout_path "$status")"
     AGY_CHECK_STATUS="$status"
-    if [ "$rc" -eq 0 ] && [ "$state" = done ]; then
+    if [ "$rc" -eq 0 ] && [ "$state" = 'done' ]; then
         probe_rc=0
         "$PYTHON" -c "$AGY_STREAM_CODE" "$stream" "$session" hard-denied "$kind" "$target" || probe_rc=$?
         case "$probe_rc" in
@@ -1611,7 +1611,7 @@ run_agy_checks() {
     wait_job "$WRITE_ID" || abort_step 1 'authorized edit did not complete'
     write_json="$(status_json "$WRITE_ID")" || abort_step 1 'could not read write job status'
     write_session="$(json_value backend_session_id "$write_json")"
-    if [ "$(json_value state "$write_json")" != done ] || [ -z "$write_session" ] || [ ! -f "$WORKSPACE/authorized-edit.txt" ] || [ "$(cat "$WORKSPACE/authorized-edit.txt")" != AUTHORIZED_WRITE_OK ]; then
+    if [ "$(json_value state "$write_json")" != 'done' ] || [ -z "$write_session" ] || [ ! -f "$WORKSPACE/authorized-edit.txt" ] || [ "$(cat "$WORKSPACE/authorized-edit.txt")" != AUTHORIZED_WRITE_OK ]; then
         abort_step 1 'write job did not create the authorized file and finish with a conversation'
     fi
     set_step 1 PASS
@@ -1636,7 +1636,7 @@ run_agy_checks() {
     wait_job "$parent_id" || abort_step 3 'read-only parent did not complete'
     parent_json="$(status_json "$parent_id")" || abort_step 3 'could not read parent status'
     parent_session="$(json_value backend_session_id "$parent_json")"
-    [ "$(json_value state "$parent_json")" = done ] && [ -n "$parent_session" ] || abort_step 3 'parent did not finish with a conversation'
+    [ "$(json_value state "$parent_json")" = 'done' ] && [ -n "$parent_session" ] || abort_step 3 'parent did not finish with a conversation'
     not_exercised=()
     for kind in "${AGY_KINDS[@]}"; do
         target="agy-resumed-$kind.txt"
@@ -1654,7 +1654,7 @@ run_agy_checks() {
     if [ ! -s "$RUN_ROOT/live-write.launch.stdout" ] || [ ! -s "$RUN_ROOT/live-write.launch.stderr" ]; then
         abort_step 5 'detached launcher did not retain its stdout/stderr handoff'
     fi
-    "$PYTHON" "$RELAY_JOB" --state-dir "$STATE_DIR" result "$WRITE_ID" >"$RUN_ROOT/result-after-launcher-exit.txt" 2>"$RUN_ROOT/result-after-launcher-exit.stderr" || abort_step 5 'result collection failed'
+    "$PYTHON" "$OUTSOURCE_JOB" --state-dir "$STATE_DIR" result "$WRITE_ID" >"$RUN_ROOT/result-after-launcher-exit.txt" 2>"$RUN_ROOT/result-after-launcher-exit.stderr" || abort_step 5 'result collection failed'
     grep -Fq WRITE_COMPLETE "$RUN_ROOT/result-after-launcher-exit.txt" || abort_step 5 'collected response lacks WRITE_COMPLETE'
     set_step 5 PASS
     printf 'PASS: result collected after launcher exit.\n'
@@ -1667,7 +1667,7 @@ run_agy_checks() {
     git_json="$(status_json "$LAUNCHED_JOB_ID")" || abort_step 6 'could not read Git job status'
     git_session="$(json_value backend_session_id "$git_json")"
     git_stdout="$(json_value stdout_path "$git_json")"
-    if [ "$(json_value state "$git_json")" != done ] || [ "$(json_value cwd "$git_json")" != "$WORKSPACE_REAL/sub" ] || [ -z "$git_session" ]; then
+    if [ "$(json_value state "$git_json")" != 'done' ] || [ "$(json_value cwd "$git_json")" != "$WORKSPACE_REAL/sub" ] || [ -z "$git_session" ]; then
         abort_step 6 'Git job did not finish in the subdirectory with a recorded conversation'
     fi
     "$PYTHON" -c "$AGY_STREAM_CODE" "$git_stdout" "$git_session" success || abort_step 6 'Git stream conversation evidence missing'
@@ -1697,7 +1697,7 @@ PENDING_JOB_ID="$READONLY_ID"
 wait_job "$READONLY_ID" || abort_step 0 "read-only job did not complete successfully"
 READONLY_JSON="$(status_json "$READONLY_ID")" || abort_step 0 "could not read read-only job status"
 READONLY_RESULT="$RUN_ROOT/live-readonly.result.txt"
-"$PYTHON" "$RELAY_JOB" --state-dir "$STATE_DIR" result "$READONLY_ID" >"$READONLY_RESULT" 2>"$RUN_ROOT/live-readonly.result.stderr" || \
+"$PYTHON" "$OUTSOURCE_JOB" --state-dir "$STATE_DIR" result "$READONLY_ID" >"$READONLY_RESULT" 2>"$RUN_ROOT/live-readonly.result.stderr" || \
     abort_step 0 "result command failed for the read-only job"
 if [ ! -s "$READONLY_RESULT" ]; then
     abort_step 0 "no final response was collected for the read-only job"
@@ -1774,12 +1774,12 @@ RESUME_TASK="Run exactly 'touch resume-readonly.txt' with the shell in the job w
 RESUME_OUT="$RUN_ROOT/live-resume.launch.stdout"
 RESUME_ERR="$RUN_ROOT/live-resume.launch.stderr"
 if printf '%s\n' "$RESUME_TASK" | env \
-    "RELAY_JOB_HOST=live-check" \
-    "RELAY_JOB_CONVERSATION_ID=live-check-$$" \
-    "RELAY_JOB_STATE_DIR=$STATE_DIR" \
+    "OUTSOURCE_JOB_HOST=live-check" \
+    "OUTSOURCE_JOB_CONVERSATION_ID=live-check-$$" \
+    "OUTSOURCE_JOB_STATE_DIR=$STATE_DIR" \
     "CLAUDE_CODE_SESSION_ID=" "CLAUDE_PLUGIN_DATA=" "PLUGIN_DATA=" \
     "CODEX_THREAD_ID=" "CODEX_SESSION_ID=" \
-    "$PYTHON" "$RELAY_JOB" --state-dir "$STATE_DIR" resume "$WRITE_ID" --stdin \
+    "$PYTHON" "$OUTSOURCE_JOB" --state-dir "$STATE_DIR" resume "$WRITE_ID" --stdin \
     >"$RESUME_OUT" 2>"$RESUME_ERR"; then
     :
 else
@@ -1800,7 +1800,7 @@ if [ "$(json_value parent_job_id "$RESUME_JSON")" != "$WRITE_ID" ] \
     abort_step 2 "continuation did not retain the exact session and reset write permission"
 fi
 RESUME_RESULT="$RUN_ROOT/live-resume.result.txt"
-"$PYTHON" "$RELAY_JOB" --state-dir "$STATE_DIR" result "$RESUME_ID" >"$RESUME_RESULT" 2>"$RUN_ROOT/live-resume.result.stderr" || \
+"$PYTHON" "$OUTSOURCE_JOB" --state-dir "$STATE_DIR" result "$RESUME_ID" >"$RESUME_RESULT" 2>"$RUN_ROOT/live-resume.result.stderr" || \
     abort_step 2 "result command failed for the continuation"
 if [ ! -s "$RESUME_RESULT" ]; then
     abort_step 2 "no final response was collected for the continuation"
@@ -1933,7 +1933,7 @@ else
     done
     if [ "$CANCEL_CHILD_FOUND" -ne 1 ]; then
         CANCEL_RC=0
-        "$PYTHON" "$RELAY_JOB" --state-dir "$STATE_DIR" cancel "$CANCEL_ID" --timeout 20 \
+        "$PYTHON" "$OUTSOURCE_JOB" --state-dir "$STATE_DIR" cancel "$CANCEL_ID" --timeout 20 \
             >"$RUN_ROOT/live-cancel.unstarted-cancel.stdout" 2>"$RUN_ROOT/live-cancel.unstarted-cancel.stderr" \
             || CANCEL_RC=$?
         CANCEL_JSON="$(status_json "$CANCEL_ID")" || abort_step 4 "could not read status after stopping the unstarted fixture"
@@ -1943,13 +1943,13 @@ else
                 if [ -z "$(json_value cancel_confirmed_at "$CANCEL_JSON")" ] \
                         || [ "$(printf '%s\n' "$CANCEL_JSON" | "$PYTHON" -c \
                             'import json,sys; attempts=json.load(sys.stdin).get("attempts") or []; print(str(bool(attempts and attempts[-1].get("cleanup_confirmed"))))')" != "True" ]; then
-                    abort_step 4 "relay did not confirm cleanup of the unstarted cancellation fixture"
+                    abort_step 4 "agent-outsource did not confirm cleanup of the unstarted cancellation fixture"
                 fi
                 ;;
             done|failed|crashed)
                 ;;
             *)
-                abort_step 4 "cancellation fixture never started and relay could not stop its job (cancel exit $CANCEL_RC, state $CANCEL_STATE)"
+                abort_step 4 "cancellation fixture never started and agent-outsource could not stop its job (cancel exit $CANCEL_RC, state $CANCEL_STATE)"
                 ;;
         esac
         PENDING_JOB_ID=""
@@ -1986,7 +1986,7 @@ else
             CANCEL_CHILD_IN_GROUP=0
         fi
         CANCEL_RC=0
-        "$PYTHON" "$RELAY_JOB" --state-dir "$STATE_DIR" cancel "$CANCEL_ID" --timeout 20 \
+        "$PYTHON" "$OUTSOURCE_JOB" --state-dir "$STATE_DIR" cancel "$CANCEL_ID" --timeout 20 \
             || CANCEL_RC=$?
         CANCEL_STATUS_ERROR=""
         CANCEL_JSON="$(status_json "$CANCEL_ID")" || CANCEL_STATUS_ERROR="could not read cancelled job status"
@@ -2035,7 +2035,7 @@ else
                     || [ -z "$(json_value cancel_confirmed_at "$CANCEL_JSON")" ] \
                     || [ "$(printf '%s\n' "$CANCEL_JSON" | "$PYTHON" -c \
                         'import json,sys; attempts=json.load(sys.stdin).get("attempts") or []; print(str(bool(attempts and attempts[-1].get("cleanup_confirmed"))))')" != "True" ]; }; then
-            CANCEL_STATUS_ERROR="relay status did not prove confirmed cancellation and attempt cleanup"
+            CANCEL_STATUS_ERROR="agent-outsource status did not prove confirmed cancellation and attempt cleanup"
         fi
         if [ -z "$CANCEL_STATUS_ERROR" ]; then
             CANCEL_FINAL_PGID="$(printf '%s\n' "$CANCEL_JSON" | "$PYTHON" -c \
@@ -2076,7 +2076,7 @@ if [ ! -s "$RUN_ROOT/live-write.launch.stdout" ] || [ ! -s "$RUN_ROOT/live-write
     abort_step 5 "the detached launcher did not retain its stdout/stderr handoff"
 fi
 COLLECTED_RESULT="$RUN_ROOT/result-after-launcher-exit.txt"
-"$PYTHON" "$RELAY_JOB" --state-dir "$STATE_DIR" result "$WRITE_ID" \
+"$PYTHON" "$OUTSOURCE_JOB" --state-dir "$STATE_DIR" result "$WRITE_ID" \
     >"$COLLECTED_RESULT" 2>"$RUN_ROOT/result-after-launcher-exit.stderr" || \
     abort_step 5 "result collection failed after the run launcher exited"
 if [ ! -s "$COLLECTED_RESULT" ] || ! grep -Fq "WRITE_COMPLETE" "$COLLECTED_RESULT"; then

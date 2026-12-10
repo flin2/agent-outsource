@@ -1,18 +1,18 @@
 ---
-name: relay-runtime
-description: Use only when the user asks to manage or run an agent-relay job on Antigravity.
+name: outsource-runtime
+description: Use only when the user asks to manage or run an agent-outsource job on Antigravity.
 ---
 
-# Agent Relay Antigravity runtime
+# Agent Outsource Antigravity runtime
 
-Use this reference when an Antigravity skill launches or manages an agent-relay job. This skill file is `<package-root>/skills/relay-runtime/SKILL.md`; the package root is two directories above it. Build absolute command paths from that root, take arguments from the user's request, and launch directly from the user's conversation without a launcher agent.
+Use this reference when an Antigravity skill launches or manages an agent-outsource job. This skill file is `<package-root>/skills/outsource-runtime/SKILL.md`; the package root is two directories above it. Build absolute command paths from that root, take arguments from the user's request, and launch directly from the user's conversation without a launcher agent.
 
 ## Paths and state
 
 - Resolve the installed plugin root from a skill under `skills/<name>/` by going two directories up.
 - Use absolute paths to bundled scripts. Do not assume `CLAUDE_PLUGIN_ROOT` or a sibling checkout exists in Antigravity.
-- Prefix every manager call, including printed collection commands, with `RELAY_JOB_HOST=antigravity`. The manager records the host conversation separately from the selected backend session.
-- State root precedence is the global `--state-dir PATH` option, then `RELAY_JOB_STATE_DIR`, `XDG_STATE_HOME/agent-relay`, and `HOME/.local/state/agent-relay`. The option overrides the environment variable; the root must be absolute and is shared by hosts.
+- Prefix every manager call, including printed collection commands, with `OUTSOURCE_JOB_HOST=antigravity`. The manager records the host conversation separately from the selected backend session.
+- State root precedence is the global `--state-dir PATH` option, then `OUTSOURCE_JOB_STATE_DIR`, `XDG_STATE_HOME/agent-outsource`, and `HOME/.local/state/agent-outsource`. The option overrides the environment variable; the root must be absolute and is shared by hosts.
 - Use the same state root for launch, status, wait, result, resume, and cancel. Launch handoffs print the resolved root and exact collection commands.
 
 ## Forwarding

@@ -1,21 +1,21 @@
 {
-  "name": "agent-relay",
+  "name": "agent-outsource",
   "owner": {
     "name": "Feng Lin"
   },
   "metadata": {
     "description": "Manage detached jobs from Claude Code, Codex, Antigravity CLI, or OpenCode through OpenCode, Codex CLI, Claude Code CLI, or Antigravity CLI backends, with durable status, collection, cancellation, and exact-session continuation.",
-    "version": "0.5.0"
+    "version": "0.6.0"
   },
   "plugins": [
     {
-      "name": "agent-relay",
+      "name": "outsource",
       "description": "Manage detached jobs from Claude Code, Codex, Antigravity CLI, or OpenCode through OpenCode, Codex CLI, Claude Code CLI, or Antigravity CLI backends, with durable status, collection, cancellation, and exact-session continuation.",
-      "version": "0.5.0",
+      "version": "0.6.0",
       "author": {
         "name": "Feng Lin"
       },
-      "source": "./plugins/agent-relay"
+      "source": "./plugins/outsource"
     }
   ]
 }

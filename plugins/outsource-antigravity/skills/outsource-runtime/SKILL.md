@@ -1,0 +1,41 @@
+---
+name: outsource-runtime
+description: Use only when the user asks to manage or run an agent-outsource job on Antigravity.
+---
+
+# Agent Outsource Antigravity runtime
+
+Use this reference when an Antigravity skill launches or manages an agent-outsource job. This skill file is `<package-root>/skills/outsource-runtime/SKILL.md`; the package root is two directories above it. Build absolute command paths from that root, take arguments from the user's request, and launch directly from the user's conversation without a launcher agent.
+
+## Paths and state
+
+- Resolve the installed plugin root from a skill under `skills/<name>/` by going two directories up.
+- Use absolute paths to bundled scripts. Do not assume `CLAUDE_PLUGIN_ROOT` or a sibling checkout exists in Antigravity.
+- Prefix every manager call, including printed collection commands, with `OUTSOURCE_JOB_HOST=antigravity`. The manager records the host conversation separately from the selected backend session.
+- State root precedence is the global `--state-dir PATH` option, then `OUTSOURCE_JOB_STATE_DIR`, `XDG_STATE_HOME/agent-outsource`, and `HOME/.local/state/agent-outsource`. The option overrides the environment variable; the root must be absolute and is shared by hosts.
+- Use the same state root for launch, status, wait, result, resume, and cancel. Launch handoffs print the resolved root and exact collection commands.
+
+## Forwarding
+
+- Require the user's explicit backend choice and pass `--backend opencode|codex|claude|antigravity` on every new `run` command. OpenCode also requires `--route sub|api`; use `--zen` or `--go` only with `sub`. Codex rejects route and gateway flags.
+  - Claude takes an optional `--route sub|api`. When it is omitted, the launcher picks `sub` if a Claude subscription login is detected, otherwise `api` if `ANTHROPIC_API_KEY` is set, and otherwise fails before launch.
+  - Claude rejects `--zen` and `--go`.
+- Preserve the user's task text, directory, permission choice, model, effort, and any stated verification requirement verbatim. Do not inspect the repository or add analysis in the launcher skill.
+- For Codex `run` and `resume`, forward a requested `--service-tier VALUE` unchanged: `default` selects Standard and `fast` selects Fast, independently of the calling session. Omit it unless requested; job-ID resumes inherit the recorded request unless overridden. Other backends and live-session `send` do not accept this option.
+- Add `--network` only when the user asks for network access and `--write` is also given: it lets the Codex worker's sandboxed commands open network connections, for example SSH to a server. It is never inherited, so restate it on each resume that needs it. Other backends and read-only jobs reject it.
+- Read-only is the default. Add `--write` only when the user authorizes edits. Pass task text through a single-quoted heredoc or task file, never interpolated shell text.
+- For the Claude backend, read-only runs with `--safe-mode --restricted --strict-mcp-config`, tools limited to Read, Grep, and Glob, and Bash limited to a prefix-matched allow list of read-only Git commands with deny rules for file-writing and external-program options; anything that would prompt is denied.
+  - User plugins, hooks, skills, MCP servers, user settings, and repository `CLAUDE.md` are not loaded; only built-in plugins load. This is application-level enforcement inside Claude Code, not an OS sandbox; live checks covered only the write attempts listed in the plugin guide.
+  - `--write` selects `acceptEdits` and loads the user's full Claude configuration.
+- Antigravity accepts optional `--route sub|api` and defaults to `sub`. The `sub` route removes `GEMINI_API_KEY`, `GOOGLE_API_KEY`, and `AGY_ADC_AUTH` from the backend environment; `api` requires `GEMINI_API_KEY` and removes `AGY_ADC_AUTH`. There is no post-run route check, and settings can name another authentication method. `--zen`, `--go`, `--service-tier`, and `--network` are rejected.
+- Antigravity read-only uses application-level `--mode plan` with session `--settings` that explicitly deny `write_file(*)`. The job uses a private `TMPDIR` under its artifact directory. Anchored regex allow rules limit Git to a fixed set of read-only subcommands and options. Git calls outside the allow list end the job with `permission_denied`. Interaction with saved user allow rules and the effect of hooks are unverified. A soft denial ends the turn and fails the job with `permission_denied`. A hard denial blocks the tool call, is recorded in stderr, and allows the turn to continue. `--write` selects `--mode accept-edits` with the user's saved permission rules and full configuration.
+- Antigravity task text is limited to 100 KiB in UTF-8 and is visible in the process table. Continuation uses the recorded conversation via `--conversation`, inherits the route, and resets permission to read-only unless `--write` is restated.
+- Review operations are host-level read-only templates over `run --wait`; include the selected backend explicitly and return the captured result.
+
+## Collection and continuation
+
+- For a detached launch, start the printed `wait` command with `run_command` and `WaitMsBeforeAsync` 500. Antigravity resumes the conversation when it exits; run the printed `result` command and present the result. If the waiter is lost, use the printed manual `wait`, `result`, and `cancel` commands with the printed state root.
+- Wait exit codes are 0 done, 1 unknown job or usage error, 2 failed, 3 cancelled, 4 crashed, 5 timeout, 6 ownership unresolved, and 7 storage unavailable or contended.
+- Continue only with `resume JOB_ID` and new task text. The manager uses the parent's exact recorded backend session and inherits backend, applicable route, workspace, model, and effort. Permission resets to read-only unless `--write` is restated.
+- A Claude job whose stream reported a different session identity cannot be resumed.
+- A Claude job whose reported credential source differs from its selected route ends with `route_mismatch`; report it as the job's failure.

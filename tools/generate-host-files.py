@@ -17,8 +17,8 @@ import stat
 import sys
 
 ROOT = Path(__file__).resolve().parent.parent
-PLUGIN = ROOT / 'plugins/agent-relay'
-AGY = ROOT / 'plugins/agent-relay-antigravity'
+PLUGIN = ROOT / 'plugins/outsource'
+AGY = ROOT / 'plugins/outsource-antigravity'
 HOSTS = ('claude', 'codex', 'antigravity', 'opencode')
 COMMANDS = ('setup', 'run', 'review', 'adversarial-review', 'status', 'result', 'resume', 'send', 'cancel')
 
@@ -63,12 +63,12 @@ def generated():
     for name in COMMANDS:
         rendered = render(ROOT / 'host-src' / (name + '.md'))
         outputs[PLUGIN / 'commands' / (name + '.md')] = (rendered['claude'], None)
-        outputs[PLUGIN / 'codex-skills' / ('relay-' + name) / 'SKILL.md'] = (rendered['codex'], None)
-        outputs[AGY / 'skills' / ('relay-' + name) / 'SKILL.md'] = (rendered['antigravity'], None)
-        outputs[PLUGIN / 'opencode/commands' / ('relay-' + name + '.md')] = (rendered['opencode'], None)
-    outputs[AGY / 'skills/relay-runtime/SKILL.md'] = ((ROOT / 'host-src/runtime.md').read_bytes(), None)
+        outputs[PLUGIN / 'codex-skills' / ('outsource-' + name) / 'SKILL.md'] = (rendered['codex'], None)
+        outputs[AGY / 'skills' / ('outsource-' + name) / 'SKILL.md'] = (rendered['antigravity'], None)
+        outputs[PLUGIN / 'opencode/commands' / ('outsource-' + name + '.md')] = (rendered['opencode'], None)
+    outputs[AGY / 'skills/outsource-runtime/SKILL.md'] = ((ROOT / 'host-src/runtime.md').read_bytes(), None)
     source_manifest = json.loads((PLUGIN / '.claude-plugin/plugin.json').read_text(encoding='utf-8'))
-    manifest = {'name': 'agent-relay', 'version': source_manifest['version'], 'description': 'Delegate tasks from Antigravity through OpenCode, Codex, Claude, or Antigravity backends.', 'author': source_manifest['author'], 'logo': 'assets/icon.svg'}
+    manifest = {'name': 'outsource', 'version': source_manifest['version'], 'description': 'Delegate tasks from Antigravity through OpenCode, Codex, Claude, or Antigravity backends.', 'author': source_manifest['author'], 'logo': 'assets/icon.svg'}
     outputs[AGY / 'plugin.json'] = ((json.dumps(manifest, indent=2) + '\n').encode(), None)
     scripts = PLUGIN / 'scripts'
     for source in scripts.rglob('*'):

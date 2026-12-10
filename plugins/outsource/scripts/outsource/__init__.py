@@ -1,0 +1,5 @@
+# Copyright (C) 2026 Feng Lin
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Shared lifecycle and adapter boundary for agent-outsource."""
+
+__version__ = '0.2.0'

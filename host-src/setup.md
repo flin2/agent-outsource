@@ -1,31 +1,31 @@
 ---
 @@ opencode
-description: Check readiness for a selected agent-relay backend.
+description: Check readiness for a selected agent-outsource backend.
 @@ end
 @@ claude
-description: Check readiness for one selected agent-relay backend.
+description: Check readiness for one selected agent-outsource backend.
 argument-hint: '[opencode|codex|claude|antigravity]'
 allowed-tools: Bash
 @@ end
 @@ codex,antigravity
-name: relay-setup
+name: outsource-setup
 @@ end
 @@ codex
-description: Check readiness for one selected agent-relay backend in Codex.
+description: Check readiness for one selected agent-outsource backend in Codex.
 @@ end
 @@ antigravity
-description: Use only when the user asks to check relay backend readiness.
+description: Use only when the user asks to check agent-outsource backend readiness.
 @@ end
 ---
 @@ opencode
 
 Arguments: $ARGUMENTS
 
-Use `<package-root>` as the absolute package path. Run manager calls directly in this user's session, never in a subagent, and prefix every manager call, including printed collection commands, with `RELAY_JOB_HOST=opencode`. If `<package-root>` does not exist, stop and tell the user to rerun `python3 <new package>/scripts/opencode-install.py install` from the updated package.
+Use `<package-root>` as the absolute package path. Run manager calls directly in this user's session, never in a subagent, and prefix every manager call, including printed collection commands, with `OUTSOURCE_JOB_HOST=opencode`. If `<package-root>` does not exist, stop and tell the user to rerun `python3 <new package>/scripts/opencode-install.py install` from the updated package.
 @@ end
 @@ antigravity
 
-This skill file is `<package-root>/skills/relay-setup/SKILL.md`; the package root is two directories above it. Build absolute command paths from that root and take arguments from the user's request. Run manager calls directly from the user's conversation, with no launcher agent. Prefix every manager call, including printed collection commands, with `RELAY_JOB_HOST=antigravity`.
+This skill file is `<package-root>/skills/outsource-setup/SKILL.md`; the package root is two directories above it. Build absolute command paths from that root and take arguments from the user's request. Run manager calls directly from the user's conversation, with no launcher agent. Prefix every manager call, including printed collection commands, with `OUTSOURCE_JOB_HOST=antigravity`.
 @@ end
 
 @@ claude

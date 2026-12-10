@@ -13,10 +13,10 @@ import time
 
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / 'plugins/agent-relay/scripts'))
+sys.path.insert(0, str(ROOT / 'plugins/outsource/scripts'))
 
-from relay import cli, lifecycle, store
-from relay.adapters import Adapter, ExitInfo, Invocation, Outcome, register_adapter
+from outsource import cli, lifecycle, store
+from outsource.adapters import Adapter, ExitInfo, Invocation, Outcome, register_adapter
 
 
 class StubAdapter(Adapter):
@@ -35,7 +35,7 @@ class StubAdapter(Adapter):
             str(pathlib.Path(artifacts['dir']) / 'fixture-backend-identities'),
         )
         if config.get('spawn_error'):
-            argv = ['/agent-relay-test-missing-executable']
+            argv = ['/agent-outsource-test-missing-executable']
         elif config.get('argv'):
             argv = list(config['argv'])
         else:
@@ -222,7 +222,7 @@ def backend(config_json):
         sys.stderr.write(config['stderr'])
         sys.stderr.flush()
     if config.get('finish'):
-        sys.stderr.write('[relay-completion] finish={}\n'.format(config['finish']))
+        sys.stderr.write('[outsource-completion] finish={}\n'.format(config['finish']))
         sys.stderr.flush()
     if config.get('stdout_repeat'):
         remaining = int(config['stdout_repeat'])

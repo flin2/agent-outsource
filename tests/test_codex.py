@@ -18,14 +18,14 @@ from unittest import mock
 
 sys.dont_write_bytecode = True
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-SCRIPTS = ROOT / 'plugins/agent-relay/scripts'
-JOB_PATH = SCRIPTS / 'relay-job.py'
+SCRIPTS = ROOT / 'plugins/outsource/scripts'
+JOB_PATH = SCRIPTS / 'outsource-job.py'
 SETUP_PATH = SCRIPTS / 'codex-setup.sh'
 sys.path.insert(0, str(SCRIPTS))
 
-from relay import cli, lifecycle, store
-from relay.adapters import ExitInfo, get_adapter
-from relay.adapters.codex import CodexAdapter
+from outsource import cli, lifecycle, store
+from outsource.adapters import ExitInfo, get_adapter
+from outsource.adapters.codex import CodexAdapter
 
 
 CODEX_STUB = r'''#!__PYTHON__
@@ -50,27 +50,27 @@ if args and args[0] == 'queue':
         'env': {
             key: os.environ.get(key, '<unset>')
             for key in (
-                'RELAY_JOB_HOST', 'RELAY_JOB_CONVERSATION_ID', 'RELAY_JOB_STATE_DIR',
+                'OUTSOURCE_JOB_HOST', 'OUTSOURCE_JOB_CONVERSATION_ID', 'OUTSOURCE_JOB_STATE_DIR',
                 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_PLUGIN_DATA', 'PLUGIN_DATA',
                 'CODEX_THREAD_ID', 'CODEX_SESSION_ID', 'CODEX_HOME', 'OPENAI_API_KEY',
             )
         },
-        'relay_job_keys': sorted(key for key in os.environ if key.startswith('RELAY_JOB_')),
+        'outsource_job_keys': sorted(key for key in os.environ if key.startswith('OUTSOURCE_JOB_')),
     }
-    capture_path = os.environ.get('RELAY_QUEUE_CAPTURE_FILE')
+    capture_path = os.environ.get('OUTSOURCE_QUEUE_CAPTURE_FILE')
     if capture_path:
         pathlib.Path(capture_path).write_text(json.dumps(capture), encoding='utf-8')
-    delay = float(os.environ.get('RELAY_QUEUE_SLEEP', '0'))
+    delay = float(os.environ.get('OUTSOURCE_QUEUE_SLEEP', '0'))
     if delay:
         time.sleep(delay)
-    if os.environ.get('RELAY_QUEUE_FAIL_STDERR'):
-        sys.stderr.write(os.environ['RELAY_QUEUE_FAIL_STDERR'])
-    raise SystemExit(int(os.environ.get('RELAY_QUEUE_EXIT_CODE', '0')))
+    if os.environ.get('OUTSOURCE_QUEUE_FAIL_STDERR'):
+        sys.stderr.write(os.environ['OUTSOURCE_QUEUE_FAIL_STDERR'])
+    raise SystemExit(int(os.environ.get('OUTSOURCE_QUEUE_EXIT_CODE', '0')))
 if args == ['exec', '--help']:
-    print(os.environ.get('RELAY_CODEX_FRESH_HELP', '--json --output-last-message FILE'))
-    raise SystemExit(int(os.environ.get('RELAY_CODEX_FRESH_STATUS', '0')))
+    print(os.environ.get('OUTSOURCE_CODEX_FRESH_HELP', '--json --output-last-message FILE'))
+    raise SystemExit(int(os.environ.get('OUTSOURCE_CODEX_FRESH_STATUS', '0')))
 if args == ['exec', 'resume', '--help']:
-    if os.environ.get('RELAY_CODEX_RESUME_HELP_FAIL') == '1':
+    if os.environ.get('OUTSOURCE_CODEX_RESUME_HELP_FAIL') == '1':
         raise SystemExit(1)
     print('Usage: codex exec resume SESSION_ID [PROMPT]')
     raise SystemExit(0)
@@ -140,12 +140,12 @@ capture = {
         key: os.environ.get(key, '<unset>')
         for key in (
             'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT',
-            'RELAY_JOB_HOST', 'RELAY_JOB_CONVERSATION_ID', 'RELAY_JOB_STATE_DIR',
+            'OUTSOURCE_JOB_HOST', 'OUTSOURCE_JOB_CONVERSATION_ID', 'OUTSOURCE_JOB_STATE_DIR',
             'CLAUDE_CODE_SESSION_ID', 'CLAUDE_PLUGIN_DATA', 'PLUGIN_DATA',
             'CODEX_THREAD_ID', 'CODEX_SESSION_ID', 'CODEX_HOME', 'OPENAI_API_KEY',
         )
     },
-    'relay_job_keys': sorted(key for key in os.environ if key.startswith('RELAY_JOB_')),
+    'outsource_job_keys': sorted(key for key in os.environ if key.startswith('OUTSOURCE_JOB_')),
 }
 pathlib.Path(response_path).with_name('codex-capture.json').write_text(
     json.dumps(capture, sort_keys=True), encoding='utf-8',
@@ -337,7 +337,7 @@ class CodexLifecycleTests(unittest.TestCase):
         scratch = os.environ.get('TMPDIR')
         if scratch:
             pathlib.Path(scratch).mkdir(parents=True, exist_ok=True)
-        self.work = tempfile.TemporaryDirectory(prefix='relay-codex-', dir=scratch)
+        self.work = tempfile.TemporaryDirectory(prefix='outsource-codex-', dir=scratch)
         self.root = pathlib.Path(self.work.name)
         self.workspace = self.root / 'workspace'
         self.workspace.mkdir()
@@ -354,7 +354,7 @@ class CodexLifecycleTests(unittest.TestCase):
         self.queue_capture = self.root / 'codex-queue-capture.json'
         self.base_env = dict(os.environ)
         for key in list(self.base_env):
-            if key.startswith('RELAY_JOB_') or key in (
+            if key.startswith('OUTSOURCE_JOB_') or key in (
                 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_PLUGIN_DATA', 'PLUGIN_DATA',
                 'CODEX_THREAD_ID', 'CODEX_SESSION_ID',
             ):
@@ -362,10 +362,10 @@ class CodexLifecycleTests(unittest.TestCase):
         self.base_env.update({
             'HOME': str(self.home),
             'XDG_STATE_HOME': str(self.root / 'xdg'),
-            'RELAY_JOB_STATE_DIR': str(self.state),
-            'RELAY_JOB_HOST': 'claude',
-            'RELAY_JOB_CONVERSATION_ID': 'codex-tests',
-            'RELAY_QUEUE_CAPTURE_FILE': str(self.queue_capture),
+            'OUTSOURCE_JOB_STATE_DIR': str(self.state),
+            'OUTSOURCE_JOB_HOST': 'claude',
+            'OUTSOURCE_JOB_CONVERSATION_ID': 'codex-tests',
+            'OUTSOURCE_QUEUE_CAPTURE_FILE': str(self.queue_capture),
             'CODEX_HOME': str(self.root / 'codex-home'),
             'OPENAI_API_KEY': 'fixture-provider-key',
             'TMPDIR': str(self.tmp_dir),
@@ -444,12 +444,12 @@ class CodexLifecycleTests(unittest.TestCase):
 
     def assert_inline_handoff(self, result, job_id):
         self.assertEqual(result.stdout, 'fixture final response\n')
-        self.assertNotIn('RELAY_JOB_STATE_DIR=', result.stderr)
-        self.assertIn('[agent-relay] launched inline: {} (backend=codex'.format(job_id), result.stderr)
-        self.assertIn('[agent-relay] state root: {}'.format(self.state), result.stderr)
+        self.assertNotIn('OUTSOURCE_JOB_STATE_DIR=', result.stderr)
+        self.assertIn('[outsource] launched inline: {} (backend=codex'.format(job_id), result.stderr)
+        self.assertIn('[outsource] state root: {}'.format(self.state), result.stderr)
         self.assertIn('Inline collection is in progress', result.stderr)
         for operation in ('wait', 'result', 'cancel'):
-            prefix = '[agent-relay] {}: '.format(operation)
+            prefix = '[outsource] {}: '.format(operation)
             line = next(line for line in result.stderr.splitlines() if line.startswith(prefix))
             expected = 'python3 {} --state-dir {} {} {}'.format(
                 shlex.quote(str(JOB_PATH.resolve())), shlex.quote(str(self.state.resolve())),
@@ -586,9 +586,9 @@ class CodexLifecycleTests(unittest.TestCase):
 
     def test_backend_and_queue_environments_strip_parent_host_context(self):
         environment = dict(
-            self.base_env, RELAY_JOB_HOST='codex',
-            RELAY_JOB_CONVERSATION_ID='origin-thread-123',
-            RELAY_JOB_CUSTOM='must-not-reach-backend',
+            self.base_env, OUTSOURCE_JOB_HOST='codex',
+            OUTSOURCE_JOB_CONVERSATION_ID='origin-thread-123',
+            OUTSOURCE_JOB_CUSTOM='must-not-reach-backend',
             CLAUDE_CODE_SESSION_ID='foreign-claude-session',
             CLAUDE_PLUGIN_DATA='/fixture/claude-data',
             PLUGIN_DATA='/fixture/plugin-data',
@@ -601,9 +601,9 @@ class CodexLifecycleTests(unittest.TestCase):
         self.assertEqual((job['host'], job['host_conversation_id']),
                          ('codex', 'origin-thread-123'))
         captured = self.capture(job)
-        self.assertEqual(captured['relay_job_keys'], [])
+        self.assertEqual(captured['outsource_job_keys'], [])
         for key in (
-            'RELAY_JOB_HOST', 'RELAY_JOB_CONVERSATION_ID', 'RELAY_JOB_STATE_DIR',
+            'OUTSOURCE_JOB_HOST', 'OUTSOURCE_JOB_CONVERSATION_ID', 'OUTSOURCE_JOB_STATE_DIR',
             'CLAUDE_CODE_SESSION_ID', 'CLAUDE_PLUGIN_DATA', 'PLUGIN_DATA',
             'CODEX_THREAD_ID', 'CODEX_SESSION_ID',
         ):
@@ -617,9 +617,9 @@ class CodexLifecycleTests(unittest.TestCase):
         self.assertTrue(self.queue_capture.is_file(), 'Codex queue stub was not called')
         queued = json.loads(self.queue_capture.read_text(encoding='utf-8'))
         self.assertEqual(queued['argv'][:3], ['queue', '--thread', 'origin-thread-123'])
-        self.assertEqual(queued['relay_job_keys'], [])
+        self.assertEqual(queued['outsource_job_keys'], [])
         for key in (
-            'RELAY_JOB_HOST', 'RELAY_JOB_CONVERSATION_ID', 'RELAY_JOB_STATE_DIR',
+            'OUTSOURCE_JOB_HOST', 'OUTSOURCE_JOB_CONVERSATION_ID', 'OUTSOURCE_JOB_STATE_DIR',
             'CLAUDE_CODE_SESSION_ID', 'CLAUDE_PLUGIN_DATA', 'PLUGIN_DATA',
             'CODEX_THREAD_ID', 'CODEX_SESSION_ID',
         ):
@@ -1154,7 +1154,7 @@ class CodexSetupTests(unittest.TestCase):
         scratch = os.environ.get('TMPDIR')
         if scratch:
             pathlib.Path(scratch).mkdir(parents=True, exist_ok=True)
-        self.work = tempfile.TemporaryDirectory(prefix='relay-codex-setup-', dir=scratch)
+        self.work = tempfile.TemporaryDirectory(prefix='outsource-codex-setup-', dir=scratch)
         self.root = pathlib.Path(self.work.name)
         self.bin_dir = self.root / 'bin'
         self.bin_dir.mkdir()
@@ -1170,7 +1170,7 @@ class CodexSetupTests(unittest.TestCase):
         env = {
             'PATH': path,
             'HOME': str(self.root),
-            'RELAY_CODEX_FRESH_HELP': '--json --output-last-message FILE',
+            'OUTSOURCE_CODEX_FRESH_HELP': '--json --output-last-message FILE',
         }
         env.update(env_overrides or {})
         return subprocess.run(
@@ -1188,12 +1188,12 @@ class CodexSetupTests(unittest.TestCase):
         self.assertIn('READY', result.stdout)
 
     def test_setup_reports_missing_capabilities_and_missing_cli(self):
-        missing_options = self.run_setup({'RELAY_CODEX_FRESH_HELP': '--model MODEL'})
+        missing_options = self.run_setup({'OUTSOURCE_CODEX_FRESH_HELP': '--model MODEL'})
         self.assertNotEqual(missing_options.returncode, 0)
         self.assertIn('MISSING required option --json', missing_options.stdout)
         self.assertIn('MISSING required option --output-last-message', missing_options.stdout)
 
-        missing_resume = self.run_setup({'RELAY_CODEX_RESUME_HELP_FAIL': '1'})
+        missing_resume = self.run_setup({'OUTSOURCE_CODEX_RESUME_HELP_FAIL': '1'})
         self.assertNotEqual(missing_resume.returncode, 0)
         self.assertIn('codex exec resume --help: FAILED', missing_resume.stdout)
 

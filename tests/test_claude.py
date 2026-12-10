@@ -19,14 +19,14 @@ from unittest import mock
 
 sys.dont_write_bytecode = True
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-SCRIPTS = ROOT / 'plugins/agent-relay/scripts'
-JOB_PATH = SCRIPTS / 'relay-job.py'
+SCRIPTS = ROOT / 'plugins/outsource/scripts'
+JOB_PATH = SCRIPTS / 'outsource-job.py'
 sys.path.insert(0, str(SCRIPTS))
 
-from relay import cli, lifecycle, store
-from relay.adapters import ExitInfo, get_adapter
-from relay.adapters import claude as claude_module
-from relay.adapters.claude import ClaudeAdapter
+from outsource import cli, lifecycle, store
+from outsource.adapters import ExitInfo, get_adapter
+from outsource.adapters import claude as claude_module
+from outsource.adapters.claude import ClaudeAdapter
 
 
 BASE_ARGV = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-prompts', 'none']
@@ -65,13 +65,13 @@ ENV_NAMES = (
     'CLAUDE_CODE_MESSAGING_SOCKET', 'CLAUDE_CODE_MESSAGING_TOKEN',
     'CLAUDE_CODE_SAFE_MODE', 'CLAUDE_CODE_SIMPLE', 'CLAUDE_CODE_SESSION_ID',
     'CLAUDE_PLUGIN_DATA', 'PLUGIN_DATA', 'CODEX_THREAD_ID', 'CODEX_SESSION_ID',
-    'CODEX_HOME', 'OPENAI_API_KEY', 'RELAY_JOB_HOST', 'RELAY_JOB_CONVERSATION_ID',
-    'RELAY_JOB_STATE_DIR', 'RELAY_JOB_CUSTOM', 'GIT_EXTERNAL_DIFF', 'GIT_PAGER', 'PAGER',
+    'CODEX_HOME', 'OPENAI_API_KEY', 'OUTSOURCE_JOB_HOST', 'OUTSOURCE_JOB_CONVERSATION_ID',
+    'OUTSOURCE_JOB_STATE_DIR', 'OUTSOURCE_JOB_CUSTOM', 'GIT_EXTERNAL_DIFF', 'GIT_PAGER', 'PAGER',
     'GIT_CONFIG_PARAMETERS',
 )
 # Variables stripped from the inherited environment so a host Claude or Codex session
 # cannot influence the fixtures.
-STRIPPED_PREFIXES = ('CLAUDE', 'ANTHROPIC_', 'RELAY_JOB_', 'CODEX_', 'PLUGIN_DATA')
+STRIPPED_PREFIXES = ('CLAUDE', 'ANTHROPIC_', 'OUTSOURCE_JOB_', 'CODEX_', 'PLUGIN_DATA')
 
 
 CLAUDE_STUB = r'''#!__PYTHON__
@@ -164,7 +164,7 @@ if capture_path:
     pathlib.Path(capture_path).write_text(json.dumps({
         'argv': args, 'cwd': os.getcwd(), 'mode': mode, 'flag': flag,
         'session_id': session_id, 'stdin': task, 'env': snapshot_env(),
-        'relay_job_keys': sorted(key for key in os.environ if key.startswith('RELAY_JOB_')),
+        'outsource_job_keys': sorted(key for key in os.environ if key.startswith('OUTSOURCE_JOB_')),
     }, sort_keys=True), encoding='utf-8')
 
 scenario = os.environ.get('CLAUDE_STUB_SCENARIO', 'success')
@@ -347,7 +347,7 @@ def result_event(session=SESSION, **fields):
 class ClaudeAdapterTests(unittest.TestCase):
     def setUp(self):
         scratch = os.environ.get('TMPDIR')
-        self.work = tempfile.TemporaryDirectory(prefix='relay-claude-unit-', dir=scratch)
+        self.work = tempfile.TemporaryDirectory(prefix='outsource-claude-unit-', dir=scratch)
         self.addCleanup(self.work.cleanup)
         self.root = pathlib.Path(self.work.name)
 
@@ -672,11 +672,11 @@ class ClaudeAdapterTests(unittest.TestCase):
             with self.subTest(name):
                 self.assertIsNone(self.login_state(**kwargs))
 
-    def test_auth_probe_environment_drops_relay_and_host_context(self):
+    def test_auth_probe_environment_drops_outsource_and_host_context(self):
         leaked = {
             'PATH': '/fixture/bin', 'CLAUDE_CODE_SESSION_ID': 'foreign-claude-session',
             'CODEX_THREAD_ID': 'foreign-thread', 'CODEX_SESSION_ID': 'foreign-session',
-            'RELAY_JOB_CONVERSATION_ID': 'foreign-conversation', 'RELAY_JOB_STATE_DIR': '/foreign',
+            'OUTSOURCE_JOB_CONVERSATION_ID': 'foreign-conversation', 'OUTSOURCE_JOB_STATE_DIR': '/foreign',
             'CLAUDE_PLUGIN_DATA': '/foreign', 'CLAUDECODE': '1', 'ANTHROPIC_API_KEY': 'fixture-api-key',
         }
         with mock.patch.dict(os.environ, leaked):
@@ -711,7 +711,7 @@ class ClaudeLifecycleTests(unittest.TestCase):
         scratch = os.environ.get('TMPDIR')
         if scratch:
             pathlib.Path(scratch).mkdir(parents=True, exist_ok=True)
-        self.work = tempfile.TemporaryDirectory(prefix='relay-claude-', dir=scratch)
+        self.work = tempfile.TemporaryDirectory(prefix='outsource-claude-', dir=scratch)
         self.root = pathlib.Path(self.work.name)
         self.workspace = self.root / 'workspace'
         self.workspace.mkdir()
@@ -734,9 +734,9 @@ class ClaudeLifecycleTests(unittest.TestCase):
         self.base_env.update({
             'HOME': str(self.home),
             'XDG_STATE_HOME': str(self.root / 'xdg'),
-            'RELAY_JOB_STATE_DIR': str(self.state),
-            'RELAY_JOB_HOST': 'claude',
-            'RELAY_JOB_CONVERSATION_ID': 'claude-tests',
+            'OUTSOURCE_JOB_STATE_DIR': str(self.state),
+            'OUTSOURCE_JOB_HOST': 'claude',
+            'OUTSOURCE_JOB_CONVERSATION_ID': 'claude-tests',
             'CLAUDE_STUB_AUTH': 'sub',
             'CLAUDE_STUB_AUTH_CAPTURE': str(self.root / 'auth-capture.json'),
             'TMPDIR': str(self.tmp_dir),
@@ -1042,19 +1042,19 @@ class ClaudeLifecycleTests(unittest.TestCase):
         self.assertEqual(explicit.returncode, 2)
         self.assertIn('--route sub requires a Claude subscription login', explicit.stderr)
 
-    def test_auth_probe_environment_lacks_host_and_relay_context(self):
+    def test_auth_probe_environment_lacks_host_and_outsource_context(self):
         job_id = self.launch('success', route=None, env_updates={
             'CLAUDE_CODE_SESSION_ID': 'foreign-claude-session',
             'CODEX_THREAD_ID': 'foreign-codex-thread',
             'CODEX_SESSION_ID': 'foreign-codex-session',
-            'RELAY_JOB_CUSTOM': 'must-not-reach-probe',
+            'OUTSOURCE_JOB_CUSTOM': 'must-not-reach-probe',
         })
         waited, _ = self.wait(job_id)
         self.assertEqual(waited.returncode, 0, waited.stderr)
         env = self.auth_capture()['env']
         for name in (
             'CLAUDE_CODE_SESSION_ID', 'CODEX_THREAD_ID', 'CODEX_SESSION_ID',
-            'RELAY_JOB_CONVERSATION_ID', 'RELAY_JOB_HOST', 'RELAY_JOB_STATE_DIR', 'RELAY_JOB_CUSTOM',
+            'OUTSOURCE_JOB_CONVERSATION_ID', 'OUTSOURCE_JOB_HOST', 'OUTSOURCE_JOB_STATE_DIR', 'OUTSOURCE_JOB_CUSTOM',
         ):
             self.assertEqual(env[name], '<unset>', name)
 
@@ -1137,7 +1137,7 @@ class ClaudeLifecycleTests(unittest.TestCase):
                 'CODEX_THREAD_ID': 'foreign-thread',
                 'CLAUDE_CODE_OAUTH_TOKEN': 'fixture-oauth',
                 'OPENAI_API_KEY': 'fixture-openai-key',
-                'RELAY_JOB_CUSTOM': 'must-not-reach-backend',
+                'OUTSOURCE_JOB_CUSTOM': 'must-not-reach-backend',
             },
         )
         waited, _ = self.wait(job_id)
@@ -1147,11 +1147,11 @@ class ClaudeLifecycleTests(unittest.TestCase):
             'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL',
             'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY',
             'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SESSION_ID',
-            'CLAUDE_PLUGIN_DATA', 'PLUGIN_DATA', 'CODEX_THREAD_ID', 'RELAY_JOB_HOST',
-            'RELAY_JOB_CONVERSATION_ID', 'RELAY_JOB_STATE_DIR', 'RELAY_JOB_CUSTOM',
+            'CLAUDE_PLUGIN_DATA', 'PLUGIN_DATA', 'CODEX_THREAD_ID', 'OUTSOURCE_JOB_HOST',
+            'OUTSOURCE_JOB_CONVERSATION_ID', 'OUTSOURCE_JOB_STATE_DIR', 'OUTSOURCE_JOB_CUSTOM',
         ):
             self.assertEqual(env[name], '<unset>', name)
-        self.assertEqual(self.capture(job_id)['relay_job_keys'], [])
+        self.assertEqual(self.capture(job_id)['outsource_job_keys'], [])
         self.assertEqual(env['CLAUDE_CODE_OAUTH_TOKEN'], 'fixture-oauth')
         self.assertEqual(env['OPENAI_API_KEY'], 'fixture-openai-key')
         auth_env = self.auth_capture()['env']

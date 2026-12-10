@@ -12,7 +12,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parent.parent
-PACKAGE = ROOT / 'plugins/agent-relay'
+PACKAGE = ROOT / 'plugins/outsource'
 SCRIPT = PACKAGE / 'scripts/opencode-install.py'
 
 
@@ -40,11 +40,11 @@ class OpenCodeInstallTest(unittest.TestCase):
         self.assertEqual(self.run_install('check').returncode, 0)
         self.assertEqual(self.run_install('install').returncode, 0)
         self.assertEqual(self.run_install('uninstall').returncode, 0)
-        self.assertFalse(list(self.base.rglob('relay-*.md')))
-        self.assertFalse((self.base / 'agent-relay-install.json').exists())
+        self.assertFalse(list(self.base.rglob('outsource-*.md')))
+        self.assertFalse((self.base / 'agent-outsource-install.json').exists())
 
     def test_foreign_and_changed_files(self):
-        path = self.base / 'commands/relay-run.md'
+        path = self.base / 'commands/outsource-run.md'
         path.parent.mkdir(parents=True)
         path.write_text('foreign', encoding='utf-8')
         self.assertNotEqual(self.run_install('install').returncode, 0)
@@ -57,8 +57,8 @@ class OpenCodeInstallTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('warning', result.stderr)
         self.assertEqual(path.read_text(encoding='utf-8'), 'edited')
-        self.assertEqual(len(list((self.base / 'commands').glob('relay-*.md'))), 1)
-        self.assertFalse((self.base / 'agent-relay-install.json').exists())
+        self.assertEqual(len(list((self.base / 'commands').glob('outsource-*.md'))), 1)
+        self.assertFalse((self.base / 'agent-outsource-install.json').exists())
 
     def test_moved_package_fails_check(self):
         copy = Path(self.temp.name) / 'package'
@@ -71,7 +71,7 @@ class OpenCodeInstallTest(unittest.TestCase):
 
     def test_package_update_requires_reinstall(self):
         self.assertEqual(self.run_install('install').returncode, 0)
-        manifest = self.base / 'agent-relay-install.json'
+        manifest = self.base / 'agent-outsource-install.json'
         data = json.loads(manifest.read_text(encoding='utf-8'))
         data['package_version'] = '0.0.0'
         manifest.write_text(json.dumps(data), encoding='utf-8')

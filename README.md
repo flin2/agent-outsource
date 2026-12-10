@@ -1,6 +1,8 @@
-# agent-relay
+# agent-outsource
 
-agent-relay lets a Claude Code, Codex, Antigravity CLI, or OpenCode session hand a bounded task, such as a review, a diagnosis, or a small fix, to another coding agent and collect the answer later. The hosts call the same job manager, and each job runs on one of four backends.
+agent-outsource lets a Claude Code, Codex, Antigravity CLI, or OpenCode session hand a bounded task, such as a review, a diagnosis, or a small fix, to another coding agent and collect the answer later. The hosts call the same job manager, and each job runs on one of four backends.
+
+The project was formerly agent-relay. See [Upgrading from agent-relay](plugins/outsource/CHANGELOG.md#upgrading-from-agent-relay).
 
 - Jobs run detached, so they outlive the command that launched them.
 - Jobs can be listed, collected, and cancelled, and a finished job can be continued in the session it recorded.
@@ -22,43 +24,43 @@ Every new job names its backend; nothing is chosen for you.
 
 ## Quick start
 
-Install the plugin for your host. For completion notices and manual collection, see the [host table](plugins/agent-relay/README.md#hosts).
+Install the plugin for your host. For completion notices and manual collection, see the [host table](plugins/outsource/README.md#hosts).
 
 ```sh
 # Claude Code
-claude plugin marketplace add flin2/agent-relay
-claude plugin install agent-relay@agent-relay
+claude plugin marketplace add flin2/agent-outsource
+claude plugin install outsource@agent-outsource
 
 # Codex
-codex plugin marketplace add flin2/agent-relay
-codex plugin add agent-relay@agent-relay
+codex plugin marketplace add flin2/agent-outsource
+codex plugin add outsource@agent-outsource
 
 # Antigravity CLI
-agy plugin install https://github.com/flin2/agent-relay/tree/main/plugins/agent-relay-antigravity
+agy plugin install https://github.com/flin2/agent-outsource/tree/main/plugins/outsource-antigravity
 
 # OpenCode (from the root of a clone)
-python3 plugins/agent-relay/scripts/opencode-install.py install
+python3 plugins/outsource/scripts/opencode-install.py install
 ```
 
 Then, from a Claude Code session:
 
 ```text
-/agent-relay:setup codex
-/agent-relay:run --backend codex Review the uncommitted changes for bugs
-/agent-relay:status
-/agent-relay:result <job-id>
+/outsource:setup codex
+/outsource:run --backend codex Review the uncommitted changes for bugs
+/outsource:status
+/outsource:result <job-id>
 ```
 
-- `setup` checks that one backend's CLI is installed and supports the options the relay needs, without running a task.
+- `setup` checks that one backend's CLI is installed and supports the options the job manager needs, without running a task.
 - `run` starts the job and prints its job ID, with the exact commands to wait for it, read its result, or cancel it.
-- In Codex, the same commands are skills named `$agent-relay:relay-setup`, `$agent-relay:relay-run`, and so on.
+- In Codex, the same commands are skills named `$outsource:outsource-setup`, `$outsource:outsource-run`, and so on.
 
 The job manager also runs without a host. From a checkout of this repository:
 
 ```sh
-echo "Review the latest commit for bugs" | python3 plugins/agent-relay/scripts/relay-job.py run --backend codex --dir /path/to/repo --stdin
-python3 plugins/agent-relay/scripts/relay-job.py wait <job-id>
-python3 plugins/agent-relay/scripts/relay-job.py result <job-id>
+echo "Review the latest commit for bugs" | python3 plugins/outsource/scripts/outsource-job.py run --backend codex --dir /path/to/repo --stdin
+python3 plugins/outsource/scripts/outsource-job.py wait <job-id>
+python3 plugins/outsource/scripts/outsource-job.py result <job-id>
 ```
 
 ## Commands
@@ -68,26 +70,26 @@ python3 plugins/agent-relay/scripts/relay-job.py result <job-id>
 | `setup` | Check that one backend's CLI is ready. |
 | `run` | Start a new job on the backend you name. |
 | `review`, `adversarial-review` | Start a read-only review of your changes, or a challenge of the approach behind them. |
-| `resume` | Continue a finished job in its recorded session. With `--session <id> --backend <backend>`, run a turn in a closed session that relay did not start. |
+| `resume` | Continue a finished job in its recorded session. With `--session <id> --backend <backend>`, run a turn in a closed session that agent-outsource did not start. |
 | `send` | Deliver a message to a Codex or OpenCode session that is open in a terminal, and collect the reply. A Codex message runs with that session's own model and permissions. |
 | `status` | List this conversation's jobs, or every job with `--all`. |
 | `result` | Print a job's response, or its partial output with a label. |
 | `cancel` | Request cancellation and wait for confirmation. |
 
-- Claude Code names these `/agent-relay:<command>`; Codex uses `$agent-relay:relay-<command>`, Antigravity uses `relay-<command>` skills, and OpenCode uses `/relay-<command>` in the TUI.
+- Claude Code names these `/outsource:<command>`; Codex uses `$outsource:outsource-<command>`, Antigravity uses `outsource-<command>` skills, and OpenCode uses `/outsource-<command>` in the TUI.
 - `setup`, `review`, and `adversarial-review` exist only as host commands. The job manager script has the rest, plus `wait`, which blocks until a job ends and reports the outcome in its exit code, and `prune`, which removes the artifacts of old finished jobs.
 
 ## State and notifications
 
-- Job state is kept in `$XDG_STATE_HOME/agent-relay`, or `$HOME/.local/state/agent-relay` when that variable is unset. Set `RELAY_JOB_STATE_DIR` or pass the global `--state-dir PATH` to use another absolute path.
+- Job state is kept in `$XDG_STATE_HOME/agent-outsource`, or `$HOME/.local/state/agent-outsource` when that variable is unset. Set `OUTSOURCE_JOB_STATE_DIR` or pass the global `--state-dir PATH` to use another absolute path.
 - Keep the state directory on local disk, outside cloud-synced folders and shared network storage.
-- Notifying the launching session when a job ends is best effort and works differently on each host; see [Notifications](plugins/agent-relay/README.md#notifications). The commands printed at launch are the fallback.
+- Notifying the launching session when a job ends is best effort and works differently on each host; see [Notifications](plugins/outsource/README.md#notifications). The commands printed at launch are the fallback.
 
 ## Documentation
 
-- [Plugin guide](plugins/agent-relay/README.md): options and examples for each backend, exit codes, state and collection, notifications, what live runs have verified, and the full list of limitations.
+- [Plugin guide](plugins/outsource/README.md): options and examples for each backend, exit codes, state and collection, notifications, what live runs have verified, and the full list of limitations.
 - [SECURITY.md](SECURITY.md): how each backend applies read-only mode, which credentials the Claude and Antigravity routes use, cancellation, and local state.
-- [Changelog](plugins/agent-relay/CHANGELOG.md).
+- [Changelog](plugins/outsource/CHANGELOG.md).
 
 ## Validation
 
@@ -107,12 +109,12 @@ python3 -m unittest discover -s tests -p 'test_external.py'
 python3 tests/validate-package.py
 ```
 
-- CI runs these on Ubuntu 22.04 with Python 3.8, and on Ubuntu and macOS with Python 3.12. It also checks Bash syntax, and runs ShellCheck on Linux.
-- Live checks call the real backends and are billable. Preview their commands with `bash tests/live/live-check.sh --dry-run --backend codex`; to run them, set `RELAY_LIVE_CHECKS=1` and select a backend. The cases they have verified are in the guide's [Verification](plugins/agent-relay/README.md#verification) section.
+- CI runs these on Linux and macOS, each with Python 3.8 and 3.12 installed through uv. It also checks Bash syntax and runs ShellCheck on Linux.
+- Live checks call the real backends and are billable. Preview their commands with `bash tests/live/live-check.sh --dry-run --backend codex`; to run them, set `OUTSOURCE_LIVE_CHECKS=1` and select a backend. The cases they have verified are in the guide's [Verification](plugins/outsource/README.md#verification) section.
 
 ## Known limitations
 
-The main ones are below; the plugin guide has the [full list](plugins/agent-relay/README.md#known-limitations).
+The main ones are below; the plugin guide has the [full list](plugins/outsource/README.md#known-limitations).
 
 - Read-only mode for OpenCode, Claude, and Antigravity is applied by the backend application, not by an OS sandbox.
 - The Claude `api` route, the Antigravity `api` route, and several other Antigravity paths have not been verified by live runs.
@@ -122,4 +124,4 @@ The main ones are below; the plugin guide has the [full list](plugins/agent-rela
 
 ## License
 
-GPL-3.0-or-later; see [LICENSE](plugins/agent-relay/LICENSE). The public package is maintained independently from the source package it was adapted from.
+GPL-3.0-or-later; see [LICENSE](plugins/outsource/LICENSE). The public package is maintained independently from the source package it was adapted from.

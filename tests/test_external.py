@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (C) 2026 Feng Lin
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Tests for sessions relay did not start: `resume --session` and `send`."""
+"""Tests for sessions agent-outsource did not start: `resume --session` and `send`."""
 
 import contextlib
 import io
@@ -19,13 +19,13 @@ from unittest import mock
 
 sys.dont_write_bytecode = True
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-SCRIPTS = ROOT / 'plugins/agent-relay/scripts'
-JOB_PATH = SCRIPTS / 'relay-job.py'
+SCRIPTS = ROOT / 'plugins/outsource/scripts'
+JOB_PATH = SCRIPTS / 'outsource-job.py'
 sys.path.insert(0, str(SCRIPTS))
 
-from relay import cli, lifecycle, sessions, store
-from relay.adapters import ExitInfo, get_adapter, send_invocation
-from relay.send import _CodexTurnWatcher, message_state, stop_line
+from outsource import cli, lifecycle, sessions, store
+from outsource.adapters import ExitInfo, get_adapter, send_invocation
+from outsource.send import _CodexTurnWatcher, message_state, stop_line
 
 
 SESSION = '01a1dd1b-6aeb-7b12-9546-31cc2d3f8197'
@@ -135,7 +135,7 @@ def _rollout_lines(*records):
 class Fixture(unittest.TestCase):
     def setUp(self):
         scratch = os.environ.get('TMPDIR')
-        self.work = tempfile.TemporaryDirectory(prefix='relay-external-', dir=scratch)
+        self.work = tempfile.TemporaryDirectory(prefix='outsource-external-', dir=scratch)
         self.addCleanup(self.work.cleanup)
         self.root = pathlib.Path(self.work.name)
         self.home = self.root / 'home'
@@ -158,7 +158,7 @@ class Fixture(unittest.TestCase):
         self.state = self.root / 'state'
         self.env = {
             key: value for key, value in os.environ.items()
-            if not key.startswith('RELAY_JOB_') and key not in (
+            if not key.startswith('OUTSOURCE_JOB_') and key not in (
                 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_PLUGIN_DATA', 'PLUGIN_DATA',
                 'CODEX_THREAD_ID', 'CODEX_SESSION_ID', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR',
             )
@@ -166,9 +166,9 @@ class Fixture(unittest.TestCase):
         self.env.update({
             'HOME': str(self.home),
             'XDG_STATE_HOME': str(self.root / 'xdg'),
-            'RELAY_JOB_STATE_DIR': str(self.state),
-            'RELAY_JOB_HOST': 'claude',
-            'RELAY_JOB_CONVERSATION_ID': 'external-tests',
+            'OUTSOURCE_JOB_STATE_DIR': str(self.state),
+            'OUTSOURCE_JOB_HOST': 'claude',
+            'OUTSOURCE_JOB_CONVERSATION_ID': 'external-tests',
             'FAKE_ROLLOUT': str(self.rollout),
             'FAKE_EXEC_CAPTURE': str(self.root / 'exec.json'),
             'FAKE_OC_CAPTURE': str(self.root / 'oc.json'),
@@ -177,7 +177,7 @@ class Fixture(unittest.TestCase):
             'PATH': str(self.bin_dir) + os.pathsep + os.environ.get('PATH', ''),
         })
 
-    def relay(self, *args, stdin=None, extra_env=None):
+    def outsource(self, *args, stdin=None, extra_env=None):
         env = dict(self.env, **(extra_env or {}))
         return subprocess.run(
             [sys.executable, str(JOB_PATH)] + list(args), input=stdin, env=env,
@@ -265,19 +265,19 @@ class StopLineTests(unittest.TestCase):
         )
         self.assertEqual(
             stop_line({'phase': 'queued'}),
-            'Queue accepted the message; pickup unconfirmed when the relay stopped waiting. '
-            'It can still run at the session\'s next turn, and the relay cannot withdraw it. '
+            'Queue accepted the message; pickup unconfirmed when the job manager stopped waiting. '
+            'It can still run at the session\'s next turn, and the job manager cannot withdraw it. '
             'Check the session before sending it again.',
         )
         self.assertEqual(
             stop_line({'phase': 'taken', 'turn_id': 'ours'}),
-            'The session took the message in turn ours. That turn may continue after the relay '
+            'The session took the message in turn ours. That turn may continue after the job manager '
             'stops waiting.',
         )
         self.assertEqual(
             stop_line({'phase': 'taken', 'turn_id': None}),
             'The session took the message in a turn with an unavailable id. That turn may '
-            'continue after the relay stops waiting.',
+            'continue after the job manager stops waiting.',
         )
 
 
@@ -359,7 +359,7 @@ class CommandTests(Fixture):
         details.append('job ID: ' + job_id)
         status_data = None
         try:
-            status = self.relay('status', '--json', job_id)
+            status = self.outsource('status', '--json', job_id)
             details.append('status --json (exit {}):\n{}\n{}'.format(
                 status.returncode, status.stdout, status.stderr,
             ))
@@ -385,22 +385,22 @@ class CommandTests(Fixture):
         return '\n'.join(details)
 
     def test_codex_send_waits_for_the_queued_turn_reply(self):
-        completed = self.relay(
+        completed = self.outsource(
             'send', '--backend', 'codex', '--session', SESSION, '--wait', '--stdin',
-            stdin='ping from relay\n', extra_env={'FAKE_QUEUE_MODE': 'interleave'},
+            stdin='ping from outsource\n', extra_env={'FAKE_QUEUE_MODE': 'interleave'},
         )
         self.assertEqual(completed.returncode, 0, completed.stderr)
-        self.assertIn('reply to: ping from relay', completed.stdout)
+        self.assertIn('reply to: ping from outsource', completed.stdout)
         self.assertNotIn('not ours', completed.stdout)
-        self.assertIn('[agent-relay] session:', completed.stderr)
-        self.assertNotIn('[agent-relay] pickup check:', completed.stderr)
-        jobs = json.loads(self.relay('list', '--all', '--json').stdout)
+        self.assertIn('[outsource] session:', completed.stderr)
+        self.assertNotIn('[outsource] pickup check:', completed.stderr)
+        jobs = json.loads(self.outsource('list', '--all', '--json').stdout)
         with open(jobs[0]['events_path'], 'r', encoding='utf-8') as stream:
             events = [json.loads(line) for line in stream if line.strip()]
         self.assertEqual([event['type'] for event in events], ['send.queued', 'send.taken'])
         self.assertEqual(events[1]['turn_id'], 'ours')
         self.assertEqual(message_state(jobs[0]['events_path'])['phase'], 'taken')
-        terminal_status = self.relay('status', jobs[0]['id']).stdout
+        terminal_status = self.outsource('status', jobs[0]['id']).stdout
         self.assertIn('Message:               taken by turn ours at ', terminal_status)
         self.assertNotIn('Session:               ', terminal_status)
 
@@ -412,7 +412,7 @@ class CommandTests(Fixture):
             'FAKE_QUEUE_MODE': 'hold',
             'FAKE_QUEUE_CALLS': str(calls),
         }
-        original = self.relay(
+        original = self.outsource(
             'send', '--backend', 'codex', '--session', SESSION, '--background',
             'original question',
             extra_env=dict(
@@ -423,7 +423,7 @@ class CommandTests(Fixture):
         )
         self.assertEqual(original.returncode, 0, original.stderr)
         job_id = original.stdout.strip().splitlines()[-1]
-        self.addCleanup(self.relay, 'cancel', job_id)
+        self.addCleanup(self.outsource, 'cancel', job_id)
         self.addCleanup(gate_release.touch, exist_ok=True)
 
         deadline = time.monotonic() + 5
@@ -431,7 +431,7 @@ class CommandTests(Fixture):
             time.sleep(0.01)
         self.assertTrue(gate_started.exists(), 'the original queue call did not reach its hold')
 
-        early = self.relay('send', '--follow-up', job_id, 'correction', extra_env=queue_env)
+        early = self.outsource('send', '--follow-up', job_id, 'correction', extra_env=queue_env)
         self.assertEqual(early.returncode, 2, early.stdout + early.stderr)
         self.assertIn('original message', early.stderr)
         self.assertIn('queue acceptance is unconfirmed', early.stderr)
@@ -442,7 +442,7 @@ class CommandTests(Fixture):
         deadline = time.monotonic() + 5
         phase = None
         while time.monotonic() < deadline:
-            status = json.loads(self.relay('status', job_id, '--json').stdout)
+            status = json.loads(self.outsource('status', job_id, '--json').stdout)
             phase = status.get('send_message', {}).get('phase')
             if phase == 'queued':
                 break
@@ -460,14 +460,14 @@ class CommandTests(Fixture):
             ('--backend', 'opencode'),
         ):
             with self.subTest(flags=flags):
-                refused = self.relay(
+                refused = self.outsource(
                     'send', '--follow-up', job_id, *flags, 'correction',
                     extra_env=queue_env,
                 )
                 self.assertEqual(refused.returncode, 2, refused.stdout + refused.stderr)
                 self.assertEqual(len(calls.read_text(encoding='utf-8').splitlines()), 1)
 
-        ordinary = self.relay(
+        ordinary = self.outsource(
             'send', '--backend', 'codex', '--session', SESSION, 'duplicate question',
             extra_env=queue_env,
         )
@@ -480,12 +480,12 @@ class CommandTests(Fixture):
         self.assertIn(cli._collection_command(self.state, job_id, 'status'), ordinary.stderr)
         self.assertIn(cli._collection_command(self.state, job_id, 'cancel'), ordinary.stderr)
 
-        follow_up = self.relay(
+        follow_up = self.outsource(
             'send', '--follow-up', job_id, 'correction', extra_env=queue_env,
         )
         self.assertEqual(follow_up.returncode, 0, follow_up.stderr)
         self.assertIn('Queued message', follow_up.stdout)
-        job_list = json.loads(self.relay('list', '--all', '--json').stdout)
+        job_list = json.loads(self.outsource('list', '--all', '--json').stdout)
         self.assertEqual(len(job_list), 1)
         queue_calls = [
             json.loads(line) for line in calls.read_text(encoding='utf-8').splitlines()
@@ -504,13 +504,13 @@ class CommandTests(Fixture):
                 {'type': 'event_msg', 'payload': {'type': 'task_complete', 'turn_id': 'original',
                                                   'last_agent_message': 'original reply'}},
             ))
-        completed = self.relay('wait', job_id, '--timeout', '5')
+        completed = self.outsource('wait', job_id, '--timeout', '5')
         self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
-        reply = self.relay('result', job_id)
+        reply = self.outsource('result', job_id)
         self.assertEqual(reply.returncode, 0, reply.stderr)
         self.assertIn('original reply', reply.stdout)
 
-        terminal = self.relay(
+        terminal = self.outsource(
             'send', '--follow-up', job_id, 'late correction', extra_env=queue_env,
         )
         self.assertEqual(terminal.returncode, 2, terminal.stdout + terminal.stderr)
@@ -526,14 +526,14 @@ class CommandTests(Fixture):
             'FAKE_QUEUE_ACCEPTED': str(accepted),
         }
         send_args = ('send', '--backend', 'codex', '--session', SESSION, '--background')
-        original = self.relay(*send_args, 'original', extra_env=queue_env)
+        original = self.outsource(*send_args, 'original', extra_env=queue_env)
         self.assertEqual(original.returncode, 0, original.stderr)
         job_id = original.stdout.strip().splitlines()[-1]
-        self.addCleanup(self.relay, 'cancel', job_id)
+        self.addCleanup(self.outsource, 'cancel', job_id)
         deadline = time.monotonic() + 5
         phase = None
         while time.monotonic() < deadline:
-            status = json.loads(self.relay('status', job_id, '--json').stdout)
+            status = json.loads(self.outsource('status', job_id, '--json').stdout)
             phase = status['send_message']['phase']
             if phase == 'queued':
                 break
@@ -556,7 +556,7 @@ class CommandTests(Fixture):
                 while time.monotonic() < deadline and not gate_started.exists():
                     time.sleep(0.01)
                 self.assertTrue(gate_started.exists(), 'the correction did not reach its hold')
-                cancelled = self.relay('cancel', job_id)
+                cancelled = self.outsource('cancel', job_id)
                 self.assertEqual(cancelled.returncode, 3, cancelled.stdout + cancelled.stderr)
                 self.assertEqual(accepted.read_text(encoding='utf-8'), json.dumps('original') + '\n')
 
@@ -574,7 +574,7 @@ class CommandTests(Fixture):
                         gate_release.touch(exist_ok=True)
                     replacement_out, replacement_err = replacement.communicate(timeout=5)
                     self.assertEqual(replacement.returncode, 0, replacement_err)
-                    self.addCleanup(self.relay, 'cancel', replacement_out.strip().splitlines()[-1])
+                    self.addCleanup(self.outsource, 'cancel', replacement_out.strip().splitlines()[-1])
             finally:
                 gate_release.touch(exist_ok=True)
             correction_out, correction_err = correction.communicate(timeout=5)
@@ -621,28 +621,28 @@ class CommandTests(Fixture):
                     job = store.Store(self.state).get_job(job_id)
                     self.assertEqual(job['state'], state)
                     self.assertFalse(pathlib.Path(job['events_path']).exists())
-                    follow_up = self.relay('send', '--follow-up', job_id, 'correction')
+                    follow_up = self.outsource('send', '--follow-up', job_id, 'correction')
                     self.assertEqual(follow_up.returncode, 2, follow_up.stdout + follow_up.stderr)
                     self.assertIn('retry in a few seconds', follow_up.stderr)
                     self.assertNotIn('plain send', follow_up.stderr)
                 finally:
                     release.touch(exist_ok=True)
-                    self.relay('cancel', job_id)
+                    self.outsource('cancel', job_id)
 
     def test_running_legacy_send_reports_unavailable_and_refuses_follow_up(self):
         calls = self.root / 'queue-calls.jsonl'
         queue_env = {'FAKE_QUEUE_MODE': 'hold', 'FAKE_QUEUE_CALLS': str(calls)}
-        launched = self.relay(
+        launched = self.outsource(
             'send', '--backend', 'codex', '--session', SESSION, '--background',
             'original question', extra_env=queue_env,
         )
         self.assertEqual(launched.returncode, 0, launched.stderr)
         job_id = launched.stdout.strip().splitlines()[-1]
-        self.addCleanup(self.relay, 'cancel', job_id)
+        self.addCleanup(self.outsource, 'cancel', job_id)
         deadline = time.monotonic() + 5
         status = {}
         while time.monotonic() < deadline:
-            status = json.loads(self.relay('status', job_id, '--json').stdout)
+            status = json.loads(self.outsource('status', job_id, '--json').stdout)
             if status['send_message']['phase'] == 'queued':
                 break
             time.sleep(0.02)
@@ -655,9 +655,9 @@ class CommandTests(Fixture):
             db.update_job(conn, job_id, options=options)
         pathlib.Path(status['events_path']).write_text('', encoding='utf-8')
 
-        status = self.relay('status', job_id)
+        status = self.outsource('status', job_id)
         self.assertIn('Message:               unavailable', status.stdout)
-        ordinary = self.relay(
+        ordinary = self.outsource(
             'send', '--backend', 'codex', '--session', SESSION, 'duplicate question',
             extra_env=queue_env,
         )
@@ -665,7 +665,7 @@ class CommandTests(Fixture):
         self.assertIn('Message: unavailable', ordinary.stderr)
         self.assertNotIn('--follow-up', ordinary.stderr)
 
-        follow_up = self.relay('send', '--follow-up', job_id, 'correction', extra_env=queue_env)
+        follow_up = self.outsource('send', '--follow-up', job_id, 'correction', extra_env=queue_env)
         self.assertEqual(follow_up.returncode, 2, follow_up.stdout + follow_up.stderr)
         self.assertIn('message events are unavailable', follow_up.stderr)
         self.assertNotIn('retry', follow_up.stderr)
@@ -676,31 +676,31 @@ class CommandTests(Fixture):
         self.assertEqual(len(calls.read_text(encoding='utf-8').splitlines()), 1)
 
     def test_follow_up_queue_failure_returns_delivery_error(self):
-        launched = self.relay(
+        launched = self.outsource(
             'send', '--backend', 'codex', '--session', SESSION, '--background',
             'original question',
             extra_env={'FAKE_QUEUE_MODE': 'hold'},
         )
         self.assertEqual(launched.returncode, 0, launched.stderr)
         job_id = launched.stdout.strip().splitlines()[-1]
-        self.addCleanup(self.relay, 'cancel', job_id)
+        self.addCleanup(self.outsource, 'cancel', job_id)
         deadline = time.monotonic() + 5
         phase = None
         while time.monotonic() < deadline:
-            status = json.loads(self.relay('status', job_id, '--json').stdout)
+            status = json.loads(self.outsource('status', job_id, '--json').stdout)
             phase = status.get('send_message', {}).get('phase')
             if phase == 'queued':
                 break
             time.sleep(0.02)
         self.assertEqual(phase, 'queued')
 
-        failed = self.relay(
+        failed = self.outsource(
             'send', '--follow-up', job_id, '--backend', 'codex', 'correction',
             extra_env={'FAKE_QUEUE_MODE': 'fail'},
         )
         self.assertEqual(failed.returncode, 3, failed.stdout + failed.stderr)
         self.assertIn('queue refused', failed.stderr)
-        self.assertEqual(len(json.loads(self.relay('list', '--all', '--json').stdout)), 1)
+        self.assertEqual(len(json.loads(self.outsource('list', '--all', '--json').stdout)), 1)
 
         timeout_env = dict(
             self.env, FAKE_QUEUE_DELAY='5',
@@ -721,47 +721,47 @@ class CommandTests(Fixture):
         )
 
     def test_terminal_queued_codex_status_uses_past_tense(self):
-        launched = self.relay(
+        launched = self.outsource(
             'send', '--backend', 'codex', '--session', SESSION, '--background', 'ping queued',
             extra_env={'FAKE_QUEUE_MODE': 'hold'},
         )
         self.assertEqual(launched.returncode, 0, launched.stderr)
         job_id = launched.stdout.strip().splitlines()[-1]
-        self.addCleanup(self.relay, 'cancel', job_id)
+        self.addCleanup(self.outsource, 'cancel', job_id)
         deadline = time.monotonic() + 5
         status = None
         while time.monotonic() < deadline:
-            result = self.relay('status', job_id, '--json')
+            result = self.outsource('status', job_id, '--json')
             status = json.loads(result.stdout)
             if status.get('send_message', {}).get('phase') == 'queued':
                 break
             time.sleep(0.05)
         self.assertEqual(status['send_message']['phase'], 'queued')
-        cancelled = self.relay('cancel', job_id)
+        cancelled = self.outsource('cancel', job_id)
         self.assertEqual(cancelled.returncode, 3, cancelled.stdout + cancelled.stderr)
         self.assertIn(
-            'Queue accepted the message; pickup unconfirmed when the relay stopped waiting.',
+            'Queue accepted the message; pickup unconfirmed when the job manager stopped waiting.',
             cancelled.stdout,
         )
-        detail = self.relay('status', job_id)
+        detail = self.outsource('status', job_id)
         self.assertIn('Message:               queue accepted at ', detail.stdout)
-        self.assertIn('pickup unconfirmed when the relay stopped waiting', detail.stdout)
+        self.assertIn('pickup unconfirmed when the job manager stopped waiting', detail.stdout)
         self.assertNotIn('Session:               ', detail.stdout)
-        final = json.loads(self.relay('status', job_id, '--json').stdout)
+        final = json.loads(self.outsource('status', job_id, '--json').stdout)
         self.assertEqual(final['state'], 'cancelled')
         self.assertNotIn('session_activity', final)
 
-        taken_launch = self.relay(
+        taken_launch = self.outsource(
             'send', '--backend', 'codex', '--session', SESSION, '--background', 'ping taken',
             extra_env={'FAKE_QUEUE_MODE': 'hold'},
         )
         self.assertEqual(taken_launch.returncode, 0, taken_launch.stderr)
         taken_job_id = taken_launch.stdout.strip().splitlines()[-1]
-        self.addCleanup(self.relay, 'cancel', taken_job_id)
+        self.addCleanup(self.outsource, 'cancel', taken_job_id)
         deadline = time.monotonic() + 5
         phase = None
         while time.monotonic() < deadline:
-            current = json.loads(self.relay('status', taken_job_id, '--json').stdout)
+            current = json.loads(self.outsource('status', taken_job_id, '--json').stdout)
             phase = current.get('send_message', {}).get('phase')
             if phase == 'queued':
                 break
@@ -775,52 +775,52 @@ class CommandTests(Fixture):
             ))
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
-            current = json.loads(self.relay('status', taken_job_id, '--json').stdout)
+            current = json.loads(self.outsource('status', taken_job_id, '--json').stdout)
             if current['send_message']['phase'] == 'taken':
                 break
             time.sleep(0.05)
         self.assertEqual(current['send_message']['turn_id'], 'held')
-        cancelled_taken = self.relay('cancel', taken_job_id)
+        cancelled_taken = self.outsource('cancel', taken_job_id)
         self.assertEqual(
             cancelled_taken.returncode, 3,
             cancelled_taken.stdout + cancelled_taken.stderr,
         )
         self.assertIn(
-            'The session took the message in turn held. That turn may continue after the relay '
+            'The session took the message in turn held. That turn may continue after the job manager '
             'stops waiting.',
             cancelled_taken.stdout,
         )
 
     def test_codex_reply_timeout_result_reports_queued_or_taken(self):
-        queued_launch = self.relay(
+        queued_launch = self.outsource(
             'send', '--backend', 'codex', '--session', SESSION, '--background',
             '--reply-timeout', '2', 'ping timeout queued',
             extra_env={'FAKE_QUEUE_MODE': 'hold'},
         )
         self.assertEqual(queued_launch.returncode, 0, queued_launch.stderr)
         queued_job_id = queued_launch.stdout.strip().splitlines()[-1]
-        self.addCleanup(self.relay, 'cancel', queued_job_id)
-        queued_wait = self.relay('wait', queued_job_id, '--timeout', '5')
+        self.addCleanup(self.outsource, 'cancel', queued_job_id)
+        queued_wait = self.outsource('wait', queued_job_id, '--timeout', '5')
         self.assertEqual(queued_wait.returncode, 2, queued_wait.stdout + queued_wait.stderr)
-        queued_result = self.relay('result', queued_job_id)
+        queued_result = self.outsource('result', queued_job_id)
         self.assertEqual(queued_result.returncode, 0, queued_result.stderr)
         self.assertIn(
-            'Queue accepted the message; pickup unconfirmed when the relay stopped waiting.',
+            'Queue accepted the message; pickup unconfirmed when the job manager stopped waiting.',
             queued_result.stdout,
         )
 
-        taken_launch = self.relay(
+        taken_launch = self.outsource(
             'send', '--backend', 'codex', '--session', SESSION, '--background',
             '--reply-timeout', '2', 'ping timeout taken',
             extra_env={'FAKE_QUEUE_MODE': 'hold'},
         )
         self.assertEqual(taken_launch.returncode, 0, taken_launch.stderr)
         taken_job_id = taken_launch.stdout.strip().splitlines()[-1]
-        self.addCleanup(self.relay, 'cancel', taken_job_id)
+        self.addCleanup(self.outsource, 'cancel', taken_job_id)
         deadline = time.monotonic() + 5
         phase = None
         while time.monotonic() < deadline:
-            current = json.loads(self.relay('status', taken_job_id, '--json').stdout)
+            current = json.loads(self.outsource('status', taken_job_id, '--json').stdout)
             phase = current.get('send_message', {}).get('phase')
             if phase == 'queued':
                 break
@@ -834,35 +834,35 @@ class CommandTests(Fixture):
             ))
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
-            current = json.loads(self.relay('status', taken_job_id, '--json').stdout)
+            current = json.loads(self.outsource('status', taken_job_id, '--json').stdout)
             if current['send_message']['phase'] == 'taken':
                 break
             time.sleep(0.05)
         self.assertEqual(current['send_message']['turn_id'], 'held')
-        taken_wait = self.relay('wait', taken_job_id, '--timeout', '5')
+        taken_wait = self.outsource('wait', taken_job_id, '--timeout', '5')
         self.assertEqual(taken_wait.returncode, 2, taken_wait.stdout + taken_wait.stderr)
-        taken_result = self.relay('result', taken_job_id)
+        taken_result = self.outsource('result', taken_job_id)
         self.assertEqual(taken_result.returncode, 0, taken_result.stderr)
         self.assertIn(
-            'The session took the message in turn held. That turn may continue after the relay '
+            'The session took the message in turn held. That turn may continue after the job manager '
             'stops waiting.',
             taken_result.stdout,
         )
 
     def test_held_codex_send_shows_pickup_phase_and_handoff_commands(self):
-        launched = self.relay(
+        launched = self.outsource(
             'send', '--backend', 'codex', '--session', SESSION, '--background', 'ping held',
             extra_env={'FAKE_QUEUE_MODE': 'hold'},
         )
         self.assertEqual(launched.returncode, 0, launched.stderr)
         job_id = launched.stdout.strip().splitlines()[-1]
-        self.addCleanup(self.relay, 'cancel', job_id)
+        self.addCleanup(self.outsource, 'cancel', job_id)
 
         lines = launched.stderr.splitlines()
         status_command = next(line.split(': ', 1)[1] for line in lines
-                              if line.startswith('[agent-relay] status: '))
+                              if line.startswith('[outsource] status: '))
         pickup_command = next(line.split(': ', 1)[1] for line in lines
-                              if line.startswith('[agent-relay] pickup check: '))
+                              if line.startswith('[outsource] pickup check: '))
         self.assertIn('idle after task_complete', launched.stderr)
         self.assertIn('report the observed Message phase', launched.stderr)
         self.assertIn('Report pickup only when the message is taken', launched.stderr)
@@ -874,7 +874,7 @@ class CommandTests(Fixture):
         deadline = time.monotonic() + 5
         status = None
         while time.monotonic() < deadline:
-            result = self.relay('status', job_id, '--json')
+            result = self.outsource('status', job_id, '--json')
             self.assertEqual(result.returncode, 0, result.stderr)
             status = json.loads(result.stdout)
             if status.get('send_message', {}).get('phase') == 'queued':
@@ -882,8 +882,8 @@ class CommandTests(Fixture):
             time.sleep(0.05)
         self.assertEqual(status['send_message']['phase'], 'queued')
         self.assertEqual(status['session_activity']['state'], 'idle')
-        self.assertIn('Message:               queued ', self.relay('status', job_id).stdout)
-        self.assertIn('running (queued ', self.relay('list', '--all').stdout)
+        self.assertIn('Message:               queued ', self.outsource('status', job_id).stdout)
+        self.assertIn('running (queued ', self.outsource('list', '--all').stdout)
 
         status_command_result = subprocess.run(
             shlex.split(status_command), env=self.env, cwd=str(self.root),
@@ -903,7 +903,7 @@ class CommandTests(Fixture):
                 {'type': 'event_msg', 'payload': {'type': 'task_started', 'turn_id': 'unrelated'}},
                 {'type': 'event_msg', 'payload': {'type': 'task_complete', 'turn_id': 'unrelated'}},
             ))
-        after_unrelated = self.relay('status', job_id, '--json')
+        after_unrelated = self.outsource('status', job_id, '--json')
         self.assertEqual(json.loads(after_unrelated.stdout)['send_message']['phase'], 'queued')
 
         with open(self.rollout, 'a', encoding='utf-8') as stream:
@@ -914,36 +914,36 @@ class CommandTests(Fixture):
             ))
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
-            current = json.loads(self.relay('status', job_id, '--json').stdout)
+            current = json.loads(self.outsource('status', job_id, '--json').stdout)
             if current['send_message']['phase'] == 'taken':
                 break
             time.sleep(0.05)
         self.assertEqual(current['send_message']['turn_id'], 'held')
         self.assertEqual(current['session_activity']['state'], 'busy')
-        taken_text = self.relay('status', job_id).stdout
+        taken_text = self.outsource('status', job_id).stdout
         self.assertIn('Message:               taken by turn held', taken_text)
         self.assertIn('Session:               turn in progress', taken_text)
-        self.assertIn('running (taken)', self.relay('list', '--all').stdout)
+        self.assertIn('running (taken)', self.outsource('list', '--all').stdout)
 
         with open(self.rollout, 'a', encoding='utf-8') as stream:
             stream.write(_rollout_lines(
                 {'type': 'event_msg', 'payload': {'type': 'task_complete', 'turn_id': 'held',
                                                   'last_agent_message': 'held reply'}},
             ))
-        completed = self.relay('wait', job_id, '--timeout', '5')
+        completed = self.outsource('wait', job_id, '--timeout', '5')
         self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
-        final = json.loads(self.relay('status', job_id, '--json').stdout)
+        final = json.loads(self.outsource('status', job_id, '--json').stdout)
         self.assertEqual(final['state'], 'done')
-        self.assertIn('Message:               taken by turn held', self.relay('status', job_id).stdout)
+        self.assertIn('Message:               taken by turn held', self.outsource('status', job_id).stdout)
 
     def test_codex_send_reports_queue_failure_and_aborted_turn(self):
-        refused = self.relay(
+        refused = self.outsource(
             'send', '--backend', 'codex', '--session', SESSION, '--wait', 'ping',
             extra_env={'FAKE_QUEUE_MODE': 'fail'},
         )
         self.assertNotEqual(refused.returncode, 0)
         self.assertIn('delivery_failed', refused.stderr)
-        aborted = self.relay(
+        aborted = self.outsource(
             'send', '--backend', 'codex', '--session', SESSION, '--wait', 'ping',
             extra_env={'FAKE_QUEUE_MODE': 'abort'},
         )
@@ -954,15 +954,15 @@ class CommandTests(Fixture):
             raise AssertionError('{}\n{}'.format(exc, self.send_failure_diagnostics(aborted))) from exc
 
     def test_send_rejects_unknown_session_and_inapplicable_flags(self):
-        missing = self.relay('send', '--backend', 'codex', '--session', 'nope', 'ping')
+        missing = self.outsource('send', '--backend', 'codex', '--session', 'nope', 'ping')
         self.assertIn('no Codex rollout', missing.stderr)
-        write = self.relay('send', '--backend', 'codex', '--session', SESSION, '--write', 'ping')
+        write = self.outsource('send', '--backend', 'codex', '--session', SESSION, '--write', 'ping')
         self.assertIn('do not apply', write.stderr)
-        claude = self.relay('send', '--backend', 'claude', '--session', SESSION, 'ping')
+        claude = self.outsource('send', '--backend', 'claude', '--session', SESSION, 'ping')
         self.assertIn('no command for messaging', claude.stderr)
 
     def test_opencode_send_attaches_to_running_server(self):
-        completed = self.relay(
+        completed = self.outsource(
             'send', '--backend', 'opencode', '--session', 'ses_1',
             '--attach', 'http://127.0.0.1:4096', '--model', 'opencode/m', '--effort', 'high',
             '--wait', 'ping',
@@ -979,7 +979,7 @@ class CommandTests(Fixture):
         self.assertNotIn('--variant', argv)
 
     def test_opencode_send_uses_legacy_flags_when_the_cli_lists_them(self):
-        completed = self.relay(
+        completed = self.outsource(
             'send', '--backend', 'opencode', '--session', 'ses_1',
             '--attach', 'http://127.0.0.1:4096', '--model', 'opencode/m', '--effort', 'high',
             '--wait', 'ping', extra_env={'FAKE_OC_LEGACY': '1'},
@@ -991,7 +991,7 @@ class CommandTests(Fixture):
         self.assertEqual(argv[argv.index('--variant') + 1], 'high')
 
     def test_opencode_send_refuses_a_session_the_server_does_not_have(self):
-        completed = self.relay(
+        completed = self.outsource(
             'send', '--backend', 'opencode', '--session', 'ses_missing',
             '--attach', 'http://127.0.0.1:4096', '--wait', 'ping',
         )
@@ -1000,24 +1000,24 @@ class CommandTests(Fixture):
         self.assertFalse((self.root / 'oc.json').exists())
 
     def test_resume_session_runs_headless_codex_turn_in_recorded_workspace(self):
-        completed = self.relay(
+        completed = self.outsource(
             'resume', '--session', SESSION, '--backend', 'codex', '--wait', 'continue please',
         )
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertIn('resumed ok', completed.stdout)
         self.assertIn(
-            '[agent-relay] Codex sandbox: read-only; approval_policy: never', completed.stderr,
+            '[outsource] Codex sandbox: read-only; approval_policy: never', completed.stderr,
         )
         argv = json.loads((self.root / 'exec.json').read_text(encoding='utf-8'))
         self.assertEqual(argv[:2], ['exec', 'resume'])
         self.assertIn(SESSION, argv)
         self.assertIn('sandbox_mode="read-only"', argv)
-        listing = json.loads(self.relay('list', '--all', '--json').stdout)
+        listing = json.loads(self.outsource('list', '--all', '--json').stdout)
         jobs = listing if isinstance(listing, list) else listing.get('jobs', [])
         self.assertEqual(jobs[0].get('cwd'), str(self.workspace))
 
     def test_resume_session_service_tier_is_saved_and_forwarded(self):
-        completed = self.relay(
+        completed = self.outsource(
             'resume', '--session', SESSION, '--backend', 'codex',
             '--service-tier', 'default', '--wait', 'continue please',
         )
@@ -1027,25 +1027,25 @@ class CommandTests(Fixture):
         index = argv.index('service_tier="default"')
         self.assertEqual(argv[index - 1], '-c')
         self.assertEqual(argv[-2:], [SESSION, '-'])
-        jobs = json.loads(self.relay('list', '--all', '--json').stdout)
+        jobs = json.loads(self.outsource('list', '--all', '--json').stdout)
         self.assertEqual(jobs[0]['options']['service_tier'], 'default')
 
     def test_resume_session_network_needs_write_and_is_forwarded(self):
-        refused = self.relay(
+        refused = self.outsource(
             'resume', '--session', SESSION, '--backend', 'codex',
             '--network', 'continue please',
         )
         self.assertNotEqual(refused.returncode, 0)
         self.assertIn('requires --write', refused.stderr)
         self.assertFalse((self.root / 'exec.json').exists())
-        completed = self.relay(
+        completed = self.outsource(
             'resume', '--session', SESSION, '--backend', 'codex',
             '--write', '--network', '--wait', 'continue please',
         )
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertIn('Codex sandbox network access: enabled', completed.stderr)
         self.assertIn(
-            '[agent-relay] Codex sandbox: workspace-write; approval_policy: never',
+            '[outsource] Codex sandbox: workspace-write; approval_policy: never',
             completed.stderr,
         )
         argv = json.loads((self.root / 'exec.json').read_text(encoding='utf-8'))
@@ -1056,7 +1056,7 @@ class CommandTests(Fixture):
     def test_resume_session_rejects_service_tier_for_non_codex_backends(self):
         for backend in ('opencode', 'claude'):
             with self.subTest(backend=backend):
-                result = self.relay(
+                result = self.outsource(
                     'resume', '--session', SESSION, '--backend', backend,
                     '--service-tier', 'default', 'continue please',
                 )
@@ -1065,7 +1065,7 @@ class CommandTests(Fixture):
         self.assertFalse((self.root / 'exec.json').exists())
 
     def test_send_does_not_accept_a_service_tier_override(self):
-        result = self.relay(
+        result = self.outsource(
             'send', '--session', SESSION, '--backend', 'codex',
             '--service-tier', 'default', 'ping',
         )
@@ -1076,15 +1076,15 @@ class CommandTests(Fixture):
         with open(self.rollout, 'a', encoding='utf-8') as stream:
             stream.write(json.dumps({'type': 'event_msg',
                                      'payload': {'type': 'task_started', 'turn_id': 't9'}}) + '\n')
-        busy = self.relay('resume', '--session', SESSION, '--backend', 'codex', 'go')
+        busy = self.outsource('resume', '--session', SESSION, '--backend', 'codex', 'go')
         self.assertIn('turn in progress', busy.stderr)
 
     def test_resume_of_send_job_is_refused(self):
-        sent = self.relay('send', '--backend', 'codex', '--session', SESSION, '--wait', 'ping')
+        sent = self.outsource('send', '--backend', 'codex', '--session', SESSION, '--wait', 'ping')
         self.assertEqual(sent.returncode, 0, sent.stderr)
-        listing = json.loads(self.relay('list', '--all', '--json').stdout)
+        listing = json.loads(self.outsource('list', '--all', '--json').stdout)
         jobs = listing if isinstance(listing, list) else listing.get('jobs', [])
-        refused = self.relay('resume', jobs[0]['id'], 'again')
+        refused = self.outsource('resume', jobs[0]['id'], 'again')
         self.assertIn('use send again', refused.stderr)
 
 

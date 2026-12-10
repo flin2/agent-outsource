@@ -1,57 +1,57 @@
 ---
 @@ opencode
-description: Send a message to a live session through agent-relay.
+description: Send a message to a live session through agent-outsource.
 @@ end
 @@ codex,antigravity
-name: relay-send
+name: outsource-send
 @@ end
 @@ claude,codex
-description: Send a message to a live Codex or OpenCode session that agent-relay did not start, and collect its reply.
+description: Send a message to a live Codex or OpenCode session that agent-outsource did not start, and collect its reply.
 @@ end
 @@ claude
 argument-hint: '(--backend codex|opencode --session <id> [--attach <url>] [--reply-timeout <seconds>]) | --follow-up <job-id>'
 allowed-tools: Bash(python3:*)
 @@ end
 @@ antigravity
-description: Use only when the user asks to send a relay message.
+description: Use only when the user asks to send a message through agent-outsource.
 @@ end
 ---
 @@ opencode
 
 Arguments: $ARGUMENTS
 
-Use `<package-root>` as the absolute package path. Run manager calls directly in this user's session, never in a subagent, and prefix every manager call, including printed collection commands, with `RELAY_JOB_HOST=opencode`. If `<package-root>` does not exist, stop and tell the user to rerun `python3 <new package>/scripts/opencode-install.py install` from the updated package.
+Use `<package-root>` as the absolute package path. Run manager calls directly in this user's session, never in a subagent, and prefix every manager call, including printed collection commands, with `OUTSOURCE_JOB_HOST=opencode`. If `<package-root>` does not exist, stop and tell the user to rerun `python3 <new package>/scripts/opencode-install.py install` from the updated package.
 @@ end
 @@ antigravity
 
-This skill file is `<package-root>/skills/relay-send/SKILL.md`; the package root is two directories above it. Build absolute command paths from that root and take arguments from the user's request. Run manager calls directly from the user's conversation, with no launcher agent. Prefix every manager call, including printed collection commands, with `RELAY_JOB_HOST=antigravity`.
+This skill file is `<package-root>/skills/outsource-send/SKILL.md`; the package root is two directories above it. Build absolute command paths from that root and take arguments from the user's request. Run manager calls directly from the user's conversation, with no launcher agent. Prefix every manager call, including printed collection commands, with `OUTSOURCE_JOB_HOST=antigravity`.
 @@ end
 
 For a new send, ask for the backend, the session ID, and the message text if any is missing. For OpenCode also ask for the URL of the running OpenCode server. Then run the new send with:
 
 ```bash
 @@ claude
-RELAY_JOB_HOST=claude python3 "${CLAUDE_PLUGIN_ROOT}/scripts/relay-job.py" send --backend <codex|opencode> --session "<session-id>" [--attach <url>] [--reply-timeout <seconds>] --stdin <<'RELAY_TASK_EOF'
+OUTSOURCE_JOB_HOST=claude python3 "${CLAUDE_PLUGIN_ROOT}/scripts/outsource-job.py" send --backend <codex|opencode> --session "<session-id>" [--attach <url>] [--reply-timeout <seconds>] --stdin <<'OUTSOURCE_TASK_EOF'
 @@ end
 @@ codex,antigravity,opencode
-RELAY_JOB_HOST=<host> python3 "<plugin-root>/scripts/relay-job.py" send --backend <codex|opencode> --session "<session-id>" [--attach <url>] [--reply-timeout <seconds>] --stdin <<'RELAY_TASK_EOF'
+OUTSOURCE_JOB_HOST=<host> python3 "<plugin-root>/scripts/outsource-job.py" send --backend <codex|opencode> --session "<session-id>" [--attach <url>] [--reply-timeout <seconds>] --stdin <<'OUTSOURCE_TASK_EOF'
 @@ end
 <message text>
-RELAY_TASK_EOF
+OUTSOURCE_TASK_EOF
 ```
 
 @@ claude
 `send` delivers the message into the session as it is, so the person sees it arrive in their open terminal, and the job's result is the reply to that message. Nothing else writes to the session.
 @@ end
 @@ codex,antigravity,opencode
-`send` delivers the message into the live session and records the reply as the job result; nothing else writes to the session. For Codex the relay runs `codex queue --thread <id>` and waits in the session's rollout for the turn that took the message; that turn uses the live session's own model and permissions, so `--model`, `--effort`, and `--write` are rejected, and cancelling the job does not withdraw a queued message. For OpenCode the relay runs `opencode run --attach <url> --session <id>` (`--server <url>` on OpenCode 2, after checking that the server has the session) against a server started with a known port, using the `plan` agent unless `--write` is authorized. Claude is not supported, because Claude Code has no command for messaging a running interactive session; use `resume --session` for a closed Claude session. Antigravity is also unsupported by `send`; use `resume --session` for a closed Antigravity conversation. Preserve the message text verbatim. Return the handoff's job ID, backend, state root, and exact wait, result, and cancel commands.
+`send` delivers the message into the live session and records the reply as the job result; nothing else writes to the session. For Codex the job manager runs `codex queue --thread <id>` and waits in the session's rollout for the turn that took the message; that turn uses the live session's own model and permissions, so `--model`, `--effort`, and `--write` are rejected, and cancelling the job does not withdraw a queued message. For OpenCode the job manager runs `opencode run --attach <url> --session <id>` (`--server <url>` on OpenCode 2, after checking that the server has the session) against a server started with a known port, using the `plan` agent unless `--write` is authorized. Claude is not supported, because Claude Code has no command for messaging a running interactive session; use `resume --session` for a closed Claude session. Antigravity is also unsupported by `send`; use `resume --session` for a closed Antigravity conversation. Preserve the message text verbatim. Return the handoff's job ID, backend, state root, and exact wait, result, and cancel commands.
 @@ end
 
 @@ claude
 Use `send` for a session open in a terminal. Use `resume --session` for a session known to be closed. If the session line shows hours without activity, ask the person whether it is still open before relying on `send`.
 
-- Codex: the relay runs `codex queue --thread <id>`, then reads the session's rollout until the turn that took the message finishes, and records that turn's last agent message. The turn runs with the live session's own model, sandbox, and approval policy, so `--model`, `--effort`, and `--write` are rejected. Cancelling the job stops the wait but does not withdraw a message already queued.
-- OpenCode: the relay runs `opencode run --attach <url> --session <id>` (`--server <url>` on OpenCode 2, after checking that the server has the session). This needs a server the person started with a known port, such as `opencode --port 4096`. The `plan` agent is used unless `--write` is authorized.
+- Codex: the job manager runs `codex queue --thread <id>`, then reads the session's rollout until the turn that took the message finishes, and records that turn's last agent message. The turn runs with the live session's own model, sandbox, and approval policy, so `--model`, `--effort`, and `--write` are rejected. Cancelling the job stops the wait but does not withdraw a message already queued.
+- OpenCode: the job manager runs `opencode run --attach <url> --session <id>` (`--server <url>` on OpenCode 2, after checking that the server has the session). This needs a server the person started with a known port, such as `opencode --port 4096`. The `plan` agent is used unless `--write` is authorized.
 - Antigravity: not supported. Use `resume --session` for a closed Antigravity conversation.
 - Claude: not supported. Claude Code has no command for putting a message into a running interactive session. Use `resume --session` for a closed Claude session instead.
 @@ end
@@ -89,13 +89,13 @@ For a correction, use the original job ID, its state root, and the correction te
 
 ```bash
 @@ claude
-RELAY_JOB_HOST=claude python3 "${CLAUDE_PLUGIN_ROOT}/scripts/relay-job.py" --state-dir "<original-state-root>" send --follow-up "<original-job-id>" --stdin <<'RELAY_TASK_EOF'
+OUTSOURCE_JOB_HOST=claude python3 "${CLAUDE_PLUGIN_ROOT}/scripts/outsource-job.py" --state-dir "<original-state-root>" send --follow-up "<original-job-id>" --stdin <<'OUTSOURCE_TASK_EOF'
 @@ end
 @@ codex,antigravity,opencode
-RELAY_JOB_HOST=<host> python3 "<plugin-root>/scripts/relay-job.py" --state-dir "<original-state-root>" send --follow-up "<original-job-id>" --stdin <<'RELAY_TASK_EOF'
+OUTSOURCE_JOB_HOST=<host> python3 "<plugin-root>/scripts/outsource-job.py" --state-dir "<original-state-root>" send --follow-up "<original-job-id>" --stdin <<'OUTSOURCE_TASK_EOF'
 @@ end
 <correction text>
-RELAY_TASK_EOF
+OUTSOURCE_TASK_EOF
 ```
 @@ claude
 

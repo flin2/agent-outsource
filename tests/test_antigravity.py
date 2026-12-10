@@ -16,12 +16,12 @@ from unittest import mock
 
 sys.dont_write_bytecode = True
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-SCRIPTS = ROOT / 'plugins/agent-relay/scripts'
-JOB = SCRIPTS / 'relay-job.py'
+SCRIPTS = ROOT / 'plugins/outsource/scripts'
+JOB = SCRIPTS / 'outsource-job.py'
 sys.path.insert(0, str(SCRIPTS))
-from relay import store
-from relay.adapters import ExitInfo, get_adapter
-from relay.adapters.antigravity import READ_ONLY_GIT, READ_ONLY_GIT_DENY
+from outsource import store
+from outsource.adapters import ExitInfo, get_adapter
+from outsource.adapters.antigravity import READ_ONLY_GIT, READ_ONLY_GIT_DENY
 
 TEMP_VARS = ('TMPDIR', 'TMP', 'TEMP')
 STUB = r'''#!__PYTHON__
@@ -186,7 +186,7 @@ class LifecycleTests(unittest.TestCase):
         self.bin = self.root / 'bin'; self.bin.mkdir()
         stub = self.bin / 'agy'; stub.write_text(STUB); stub.chmod(0o700)
         self.capture = self.root / 'capture'
-        self.env = dict(os.environ, HOME=str(self.home), RELAY_JOB_STATE_DIR=str(self.root / 'state'), PATH=str(self.bin) + os.pathsep + os.environ.get('PATH', ''), AGY_TEST_CAPTURE=str(self.capture), PYTHONDONTWRITEBYTECODE='1')
+        self.env = dict(os.environ, HOME=str(self.home), OUTSOURCE_JOB_STATE_DIR=str(self.root / 'state'), PATH=str(self.bin) + os.pathsep + os.environ.get('PATH', ''), AGY_TEST_CAPTURE=str(self.capture), PYTHONDONTWRITEBYTECODE='1')
         self.db = store.Store(str(self.root / 'state'))
 
     def runcli(self, *args, scenario='success', updates=None, text='task\n'):

@@ -18,10 +18,10 @@ from unittest import mock
 
 sys.dont_write_bytecode = True
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-SCRIPTS = ROOT / 'plugins/agent-relay/scripts'
+SCRIPTS = ROOT / 'plugins/outsource/scripts'
 sys.path.insert(0, str(SCRIPTS))
 
-from relay import cli, lifecycle, store
+from outsource import cli, lifecycle, store
 
 
 class CodexNotificationTests(unittest.TestCase):
@@ -29,7 +29,7 @@ class CodexNotificationTests(unittest.TestCase):
         scratch = os.environ.get('TMPDIR')
         if scratch:
             pathlib.Path(scratch).mkdir(parents=True, exist_ok=True)
-        self.work = tempfile.TemporaryDirectory(prefix='relay-notify-', dir=scratch)
+        self.work = tempfile.TemporaryDirectory(prefix='outsource-notify-', dir=scratch)
         self.addCleanup(self.work.cleanup)
         self.root = pathlib.Path(self.work.name)
         self.state = self.root / 'state'
@@ -38,10 +38,10 @@ class CodexNotificationTests(unittest.TestCase):
         self.db = store.Store(str(self.state))
         self.environment = {
             'PATH': os.environ.get('PATH', ''),
-            'RELAY_JOB_HOST': 'codex',
-            'RELAY_JOB_STATE_DIR': str(self.state),
-            'RELAY_JOB_CONVERSATION_ID': 'origin-thread',
-            'RELAY_JOB_PRIVATE_TEST': 'must-not-be-exported',
+            'OUTSOURCE_JOB_HOST': 'codex',
+            'OUTSOURCE_JOB_STATE_DIR': str(self.state),
+            'OUTSOURCE_JOB_CONVERSATION_ID': 'origin-thread',
+            'OUTSOURCE_JOB_PRIVATE_TEST': 'must-not-be-exported',
             'CODEX_HOME': str(self.root / 'codex-home'),
             'OPENAI_API_KEY': 'fixture-provider-key',
         }
@@ -136,7 +136,7 @@ class CodexNotificationTests(unittest.TestCase):
         args, kwargs = send.call_args
         result_command = lifecycle.collection_command(str(self.state), job_id, 'result')
         expected_payload = (
-            'agent-relay job {} reached terminal state done.\n'
+            'agent-outsource job {} reached terminal state done.\n'
             'State root: {}\nResult command: {}'
         ).format(job_id, self.state, result_command)
         self.assertEqual(args[0], [
@@ -149,8 +149,8 @@ class CodexNotificationTests(unittest.TestCase):
         self.assertIs(kwargs['stderr'], subprocess.PIPE)
         self.assertTrue(kwargs['text'])
         for key in (
-            'RELAY_JOB_HOST', 'RELAY_JOB_STATE_DIR', 'RELAY_JOB_CONVERSATION_ID',
-            'RELAY_JOB_PRIVATE_TEST', 'CODEX_THREAD_ID', 'CODEX_SESSION_ID',
+            'OUTSOURCE_JOB_HOST', 'OUTSOURCE_JOB_STATE_DIR', 'OUTSOURCE_JOB_CONVERSATION_ID',
+            'OUTSOURCE_JOB_PRIVATE_TEST', 'CODEX_THREAD_ID', 'CODEX_SESSION_ID',
             'CLAUDE_CODE_SESSION_ID', 'CLAUDE_PLUGIN_DATA', 'PLUGIN_DATA',
         ):
             self.assertNotIn(key, kwargs['env'])

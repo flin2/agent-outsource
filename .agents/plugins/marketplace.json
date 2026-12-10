@@ -1,16 +1,16 @@
 {
-  "name": "agent-relay",
+  "name": "agent-outsource",
   "interface": {
-    "displayName": "Agent Relay"
+    "displayName": "Agent Outsource"
   },
   "plugins": [
     {
-      "name": "agent-relay",
+      "name": "outsource",
       "description": "Manage detached jobs from Claude Code, Codex, Antigravity CLI, or OpenCode through OpenCode, Codex CLI, Claude Code CLI, or Antigravity CLI backends, with durable status, collection, cancellation, and exact-session continuation.",
-      "version": "0.5.0",
+      "version": "0.6.0",
       "source": {
         "source": "local",
-        "path": "./plugins/agent-relay"
+        "path": "./plugins/outsource"
       },
       "policy": {
         "installation": "AVAILABLE",

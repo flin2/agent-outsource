@@ -21,15 +21,15 @@ from unittest import mock
 
 sys.dont_write_bytecode = True
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-SCRIPTS = ROOT / 'plugins/agent-relay/scripts'
-JOB_PATH = SCRIPTS / 'relay-job.py'
+SCRIPTS = ROOT / 'plugins/outsource/scripts'
+JOB_PATH = SCRIPTS / 'outsource-job.py'
 HARNESS = pathlib.Path(__file__).resolve().parent / 'lifecycle_harness.py'
 sys.path.insert(0, str(SCRIPTS))
 sys.path.insert(0, str(HARNESS.parent))
 
-from relay import lifecycle, store
-from relay.adapters import ExitInfo, Outcome
-from relay.adapters.opencode import OpenCodeAdapter
+from outsource import lifecycle, store
+from outsource.adapters import ExitInfo, Outcome
+from outsource.adapters.opencode import OpenCodeAdapter
 import lifecycle_harness
 
 
@@ -382,12 +382,12 @@ class LifecycleTests(unittest.TestCase):
 
         code = r'''
 import os, pathlib, sys, time
-sys.path.insert(0, os.environ['RELAY_TEST_SCRIPTS'])
-sys.path.insert(0, os.environ['RELAY_TESTS_DIR'])
+sys.path.insert(0, os.environ['OUTSOURCE_TEST_SCRIPTS'])
+sys.path.insert(0, os.environ['OUTSOURCE_TESTS_DIR'])
 import lifecycle_harness
-from relay import lifecycle, store
+from outsource import lifecycle, store
 from unittest import mock
-root = pathlib.Path(os.environ['RELAY_TEST_ROOT'])
+root = pathlib.Path(os.environ['OUTSOURCE_TEST_ROOT'])
 state = root / 'state'
 cwd = root / 'workspace'
 cwd.mkdir(parents=True)
@@ -396,8 +396,8 @@ home.mkdir()
 started = root / 'backend-started'
 config = {'start_file': str(started), 'delay': 30, 'echo_task': False}
 env = dict(os.environ)
-env.update({'HOME': str(home), 'RELAY_JOB_STATE_DIR': str(state),
-            'RELAY_JOB_HOST': 'claude', 'RELAY_JOB_CONVERSATION_ID': 'pid-namespace-test',
+env.update({'HOME': str(home), 'OUTSOURCE_JOB_STATE_DIR': str(state),
+            'OUTSOURCE_JOB_HOST': 'claude', 'OUTSOURCE_JOB_CONVERSATION_ID': 'pid-namespace-test',
             'PYTHONDONTWRITEBYTECODE': '1'})
 fields = lifecycle_harness._fields(str(cwd), config)
 with mock.patch.dict(os.environ, env, clear=True):
@@ -405,7 +405,7 @@ with mock.patch.dict(os.environ, env, clear=True):
         str(state), fields, 'namespace cancellation\n',
         lambda value: lifecycle_harness._supervisor_command_for_config(value, config),
     )
-pathlib.Path(os.environ['RELAY_TEST_ROOT'], 'job-id').write_text(job_id)
+pathlib.Path(os.environ['OUTSOURCE_TEST_ROOT'], 'job-id').write_text(job_id)
 deadline = time.monotonic() + 8
 while not started.exists() and time.monotonic() < deadline:
     time.sleep(0.03)
@@ -428,11 +428,11 @@ print('state={} group_members={} proc_self={} pid={} proc_pid_matches={}'.format
 '''
         env = dict(self.base_env)
         env.update({
-            'RELAY_TEST_SCRIPTS': str(SCRIPTS),
-            'RELAY_TESTS_DIR': str(HARNESS.parent),
-            'RELAY_TEST_ROOT': str(self.root / 'pid-namespace-run'),
+            'OUTSOURCE_TEST_SCRIPTS': str(SCRIPTS),
+            'OUTSOURCE_TESTS_DIR': str(HARNESS.parent),
+            'OUTSOURCE_TEST_ROOT': str(self.root / 'pid-namespace-run'),
         })
-        pathlib.Path(env['RELAY_TEST_ROOT']).mkdir()
+        pathlib.Path(env['OUTSOURCE_TEST_ROOT']).mkdir()
         process = subprocess.Popen(
             [unshare, '-Ufp', '--fork', sys.executable, '-c', code],
             env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
@@ -443,10 +443,10 @@ print('state={} group_members={} proc_self={} pid={} proc_pid_matches={}'.format
         except subprocess.TimeoutExpired:
             process.kill()
             stdout, stderr = process.communicate(timeout=5)
-            job_file = pathlib.Path(env['RELAY_TEST_ROOT']) / 'job-id'
+            job_file = pathlib.Path(env['OUTSOURCE_TEST_ROOT']) / 'job-id'
             if job_file.exists():
                 job_id = job_file.read_text().strip()
-                namespace_db = store.Store(str(pathlib.Path(env['RELAY_TEST_ROOT']) / 'state'))
+                namespace_db = store.Store(str(pathlib.Path(env['OUTSOURCE_TEST_ROOT']) / 'state'))
                 lifecycle.request_cancel(namespace_db, job_id)
                 cleanup_result = lifecycle.wait_for_job(
                     namespace_db, job_id, timeout=12, interval=0.1,
@@ -455,10 +455,10 @@ print('state={} group_members={} proc_self={} pid={} proc_pid_matches={}'.format
                     self.fail('surviving PID namespace fixture {}: {}'.format(job_id, cleanup_result))
             self.fail('PID namespace cancellation timed out: {} {}'.format(stdout, stderr))
         if process.returncode:
-            job_file = pathlib.Path(env['RELAY_TEST_ROOT']) / 'job-id'
+            job_file = pathlib.Path(env['OUTSOURCE_TEST_ROOT']) / 'job-id'
             if job_file.exists():
                 job_id = job_file.read_text().strip()
-                namespace_db = store.Store(str(pathlib.Path(env['RELAY_TEST_ROOT']) / 'state'))
+                namespace_db = store.Store(str(pathlib.Path(env['OUTSOURCE_TEST_ROOT']) / 'state'))
                 lifecycle.request_cancel(namespace_db, job_id)
                 cleanup_result = lifecycle.wait_for_job(
                     namespace_db, job_id, timeout=12, interval=0.1,
@@ -469,7 +469,7 @@ print('state={} group_members={} proc_self={} pid={} proc_pid_matches={}'.format
         self.assertIn('state=cancelled group_members=[]', stdout)
 
     def setUp(self):
-        self.work = tempfile.TemporaryDirectory(prefix='relay-lifecycle-')
+        self.work = tempfile.TemporaryDirectory(prefix='outsource-lifecycle-')
         self.addCleanup(self.cleanup_work)
         self.root = pathlib.Path(self.work.name)
         self.state = self.root / 'state'
@@ -481,7 +481,7 @@ print('state={} group_members={} proc_self={} pid={} proc_pid_matches={}'.format
         self.tmp_dir.mkdir()
         self.base_env = dict(os.environ)
         for key in list(self.base_env):
-            if key.startswith('RELAY_JOB_') or key in (
+            if key.startswith('OUTSOURCE_JOB_') or key in (
                 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_PLUGIN_DATA', 'PLUGIN_DATA',
                 'CODEX_THREAD_ID', 'CODEX_SESSION_ID',
             ):
@@ -489,11 +489,11 @@ print('state={} group_members={} proc_self={} pid={} proc_pid_matches={}'.format
         self.base_env.update({
             'HOME': str(self.root / 'home'),
             'XDG_STATE_HOME': str(self.root / 'xdg'),
-            'RELAY_JOB_STATE_DIR': str(self.state),
+            'OUTSOURCE_JOB_STATE_DIR': str(self.state),
             'TMPDIR': str(self.tmp_dir),
             'PYTHONDONTWRITEBYTECODE': '1',
-            'RELAY_JOB_HOST': 'claude',
-            'RELAY_JOB_CONVERSATION_ID': 'lifecycle-test',
+            'OUTSOURCE_JOB_HOST': 'claude',
+            'OUTSOURCE_JOB_CONVERSATION_ID': 'lifecycle-test',
         })
         pathlib.Path(self.base_env['HOME']).mkdir()
         self.db = store.Store(str(self.state))
@@ -521,7 +521,7 @@ print('state={} group_members={} proc_self={} pid={} proc_pid_matches={}'.format
         for process in getattr(self, 'background', []):
             if process.poll() is None:
                 command = process.args if isinstance(process.args, (list, tuple)) else [process.args]
-                if any('relay-job.py' in str(part) for part in command):
+                if any('outsource-job.py' in str(part) for part in command):
                     collectors.append(process)
                     continue
                 process.terminate()
@@ -551,7 +551,7 @@ print('state={} group_members={} proc_self={} pid={} proc_pid_matches={}'.format
                 try:
                     process.wait(timeout=5)
                 except subprocess.TimeoutExpired:
-                    failures.append('relay-job collector {} remained after owner cancellation'.format(process.pid))
+                    failures.append('outsource-job collector {} remained after owner cancellation'.format(process.pid))
         for process in list(getattr(lifecycle, '_DETACHED_SUPERVISORS', [])):
             try:
                 try:
@@ -1342,14 +1342,14 @@ print('state={} group_members={} proc_self={} pid={} proc_pid_matches={}'.format
         wrapper_source = (
             '#!/usr/bin/env python3\n'
             'import sys, time\n'
-            'sys.stdout.write("[relay-session] id=ses_"); sys.stdout.flush(); time.sleep(0.2)\n'
+            'sys.stdout.write("[outsource-session] id=ses_"); sys.stdout.flush(); time.sleep(0.2)\n'
             'sys.stdout.write("complete backend=go\\n"); sys.stdout.flush()\n'
-            'sys.stderr.write("[relay-completion] finish=stop\\n"); sys.stderr.flush()\n'
+            'sys.stderr.write("[outsource-completion] finish=stop\\n"); sys.stderr.flush()\n'
             'while not __import__("os").path.exists({!r}): time.sleep(0.02)\n'
         )
         wrapper.write_text(wrapper_source.format(str(release)))
         wrapper.chmod(0o700)
-        env = dict(self.base_env, OC_RELAY_SUB_SCRIPT=str(wrapper))
+        env = dict(self.base_env, OC_OUTSOURCE_SUB_SCRIPT=str(wrapper))
         launched = self.run_cli(
             'run', '--backend', 'opencode', '--route', 'sub', '--stdin',
             env=env, input_text='split session marker regression\n',
@@ -1360,7 +1360,7 @@ print('state={} group_members={} proc_self={} pid={} proc_pid_matches={}'.format
         try:
             job = self.job(job_id)
             self.assertTrue(self._wait_until(
-                lambda: '[relay-session] id=ses_' in pathlib.Path(job['stdout_path']).read_text()
+                lambda: '[outsource-session] id=ses_' in pathlib.Path(job['stdout_path']).read_text()
                 if pathlib.Path(job['stdout_path']).exists() else False,
                 timeout=3,
             ), 'partial session marker was not written')
@@ -1610,7 +1610,7 @@ print('state={} group_members={} proc_self={} pid={} proc_pid_matches={}'.format
         self.assertEqual(result['state'], 'cancelled')
         self.assert_group_gone(job_id)
 
-        package = SCRIPTS / 'relay'
+        package = SCRIPTS / 'outsource'
         excluded_dirs = {'_archive', 'archive', '_dev', 'dev', '__pycache__'}
         for directory, child_dirs, filenames in os.walk(package):
             child_dirs[:] = [name for name in child_dirs if name not in excluded_dirs]
@@ -1674,7 +1674,7 @@ print('state={} group_members={} proc_self={} pid={} proc_pid_matches={}'.format
             job = self.db.get_job(job_id, conn)
             options = dict(job.get('options') or {})
             options['claude_waiter'] = {
-                'state': 'registered', 'command': 'python3 relay-job.py wait {}'.format(job_id),
+                'state': 'registered', 'command': 'python3 outsource-job.py wait {}'.format(job_id),
             }
             self.db.update_job(conn, job_id, options=options)
             self.db.insert_notification(conn, job_id, 'claude-waiter', 'pending')
@@ -1724,7 +1724,7 @@ print('state={} group_members={} proc_self={} pid={} proc_pid_matches={}'.format
         self.assertEqual(completed['options']['claude_waiter']['state'], 'completed')
         self.assertEqual(notification['state'], 'uncertain')
         self.assertEqual(notification['attempts'], 1)
-        self.assertIn('relay cannot observe whether Claude re-invoked the originating conversation',
+        self.assertIn('job manager cannot observe whether Claude re-invoked the originating conversation',
                       notification['last_error'])
 
     def test_interrupted_prune_is_finished_and_metadata_is_retained(self):
@@ -1831,7 +1831,7 @@ print('state={} group_members={} proc_self={} pid={} proc_pid_matches={}'.format
         corrupt_state = self.root / 'corrupt-state'
         corrupt_state.mkdir()
         (corrupt_state / 'jobs.sqlite3').write_bytes(b'not a SQLite database')
-        env = dict(self.base_env, RELAY_JOB_STATE_DIR=str(corrupt_state))
+        env = dict(self.base_env, OUTSOURCE_JOB_STATE_DIR=str(corrupt_state))
         result = self.run_cli('status', '--all', env=env)
         self.assertEqual(result.returncode, 7, result.stderr)
         self.assertIn('state database error', result.stderr)
@@ -2064,14 +2064,14 @@ print('state={} group_members={} proc_self={} pid={} proc_pid_matches={}'.format
         opencode.write_text(
             '#!/bin/sh\n'
             'if [ "${1:-}" = "run" ] && [ "${2:-}" = "--help" ]; then exit 0; fi\n'
-            'if [ "${1:-}" = "run" ]; then pgid="$(ps -o pgid= -p $$ | tr -d " ")"; echo "$$ $pgid" > "$RELAY_TEST_BACKEND_PID"; sleep 60; exit 0; fi\n'
+            'if [ "${1:-}" = "run" ]; then pgid="$(ps -o pgid= -p $$ | tr -d " ")"; echo "$$ $pgid" > "$OUTSOURCE_TEST_BACKEND_PID"; sleep 60; exit 0; fi\n'
             'if [ "${1:-}" = "session" ]; then echo "[]"; exit 0; fi\n'
             'exit 0\n'
         )
         opencode.chmod(0o700)
         env = dict(self.base_env)
         env['PATH'] = str(bin_dir) + os.pathsep + env.get('PATH', '')
-        env['RELAY_TEST_BACKEND_PID'] = str(pid_file)
+        env['OUTSOURCE_TEST_BACKEND_PID'] = str(pid_file)
         env['OC_IDLE_TIMEOUT'] = '600'
         process = subprocess.Popen(
             [sys.executable, str(JOB_PATH), 'run', '--backend', 'opencode', '--route', 'sub',

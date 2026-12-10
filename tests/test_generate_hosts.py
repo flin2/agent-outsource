@@ -20,7 +20,7 @@ class GenerateHostsTest(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.repo = Path(temp.name)
-        for relative in ('host-src', 'plugins/agent-relay', 'plugins/agent-relay-antigravity'):
+        for relative in ('host-src', 'plugins/outsource', 'plugins/outsource-antigravity'):
             shutil.copytree(ROOT / relative, self.repo / relative, ignore=shutil.ignore_patterns('__pycache__'))
         self.copy_file(GENERATOR)
 
@@ -38,7 +38,7 @@ class GenerateHostsTest(unittest.TestCase):
             self.copy_file(relative)
         result = self.run_tool(VERSION_WRITER, 'set', '9.9.9')
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        manifest = self.repo / 'plugins/agent-relay-antigravity/plugin.json'
+        manifest = self.repo / 'plugins/outsource-antigravity/plugin.json'
         self.assertEqual(json.loads(manifest.read_text(encoding='utf-8'))['version'], '9.9.9')
         result = self.run_tool(GENERATOR, '--check')
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -48,7 +48,7 @@ class GenerateHostsTest(unittest.TestCase):
         source.write_text(source.read_text(encoding='utf-8') + '\n', encoding='utf-8')
         result = self.run_tool(GENERATOR, '--check')
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn('plugins/agent-relay/commands/run.md', result.stderr)
+        self.assertIn('plugins/outsource/commands/run.md', result.stderr)
 
 
 if __name__ == '__main__':
