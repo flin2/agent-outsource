@@ -48,6 +48,10 @@ def main():
     if agy_manifest.get('name') != 'outsource':
         errors.append('antigravity: unexpected package name')
     versions.append(agy_manifest.get('version'))
+    version_file = PLUGIN / 'scripts/outsource/__init__.py'
+    version_text = version_file.read_text(encoding='utf-8') if version_file.is_file() else ''
+    version_line = re.search(r"""^__version__[ \t]*=[ \t]*(['"])([0-9]+\.[0-9]+\.[0-9]+)\1[ \t]*$""", version_text, re.M)
+    versions.append(version_line.group(2) if version_line else None)
     changelog = (PLUGIN / 'CHANGELOG.md').read_text()
     header = re.search(r'^## ([0-9]+\.[0-9]+\.[0-9]+) — ', changelog, re.M)
     versions.append(header.group(1) if header else None)

@@ -84,3 +84,5 @@ jobs:
           if [ -f _private/test-update-plugin-cache.py ]; then
             python3 _private/test-update-plugin-cache.py
           fi
+      - name: Test the installed Python distribution
+        run: bash tests/installed-copy.sh

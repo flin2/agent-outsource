@@ -1,6 +1,6 @@
 {
   "name": "outsource",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Delegate tasks from Antigravity through OpenCode, Codex, Claude, or Antigravity backends.",
   "author": {
     "name": "Feng Lin"

@@ -77,72 +77,7 @@ mkdir -p "$TMPDIR" "$HOME"
 
 REPO="$WORK/repo"; mkdir -p "$REPO"
 BIN="$WORK/bin"; mkdir -p "$BIN"
-cat > "$BIN/opencode" <<'STUB'
-#!/usr/bin/env bash
-case "${1:-}" in
-  auth) echo "stub-auth: ${*:2}"; exit 0 ;;
-  run)
-        if [ "${2:-}" = "--help" ]; then
-          if [ "${OC_STUB_LEGACY:-0}" = "1" ]; then
-            printf '  --dir string\n  --variant string\n  --attach string\n  --dangerously-skip-permissions\n'
-          else
-            printf '  --session string\n  --model, -m string  provider/model#variant\n  --auto\n'
-          fi
-          exit 0
-        fi
-        printf '%s\0' "$@" > "$OC_STUB_ARGS_FILE"
-        printf '%s\n' "$PWD" > "$OC_STUB_CWD_FILE"
-        printf '%s\n' "${OC_OUTSOURCE_SINGLE_ATTEMPT:-0}" > "$OC_STUB_MODE_FILE"
-        if [ "${OC_STUB_SLEEP:-0}" = "1" ]; then
-          printf 'started\n' > "$OC_STUB_STARTED_FILE"
-          trap 'printf "term\n" > "$OC_STUB_STOPPED_FILE"; exit 143' TERM
-          sleep 30
-        fi
-        model=""; previous=""; title=""
-        for arg in "$@"; do
-          [ "$previous" = "-m" ] && model="$model${model:+,}$arg"
-          [ "$previous" = "--title" ] && title="$arg"
-          previous="$arg"
-        done
-        [ -n "$title" ] && printf '%s\n' "$title" > "$OC_STUB_TITLE_FILE"
-        printf 'STUB_OK \033[31mcolored\033[0m line\nSTUB_MODEL=%s;\n' "${model:-none}"
-        [ "${OC_STUB_STDERR:-0}" = "1" ] && printf 'STUB_STDERR\n' >&2
-        exit "${OC_STUB_EXIT:-0}" ;;
-  models)
-        [ -z "${2:-}" ] || { echo "stub: models takes no provider" >&2; exit 2; }
-        for provider in opencode opencode-go; do
-          for model in glm-5.9 glm-5.10 glm-5.10-flash glm-5 kimi-k3 kimi-k2.7-code deepseek-v4-pro deepseek-v4-flash; do
-            printf '%s/%s\n' "$provider" "$model"
-          done
-        done
-        for model in deepseek-v4-pro deepseek-v4-flash; do printf 'deepseek/%s\n' "$model"; done
-        exit 0 ;;
-  session)
-        if [ "${2:-}" = "export" ]; then
-          [ "${3:-}" = "ses_missing" ] && { echo "Session not found: $3" >&2; exit 1; }
-          printf '{"info":{"id":"%s"},"messages":[]}\n' "${3:-}"
-          exit 0
-        fi
-        if [ "${2:-}" = "list" ] && [ "${OC_STUB_SESSIONS:-0}" = "1" ]; then
-          now="$(python3 -c 'import time; print(int(time.time() * 1000))')"
-          if [ -n "${OC_STUB_TITLE:-}" ]; then
-            title="$OC_STUB_TITLE"
-          elif [ -r "${OC_STUB_TITLE_FILE:-}" ]; then
-            title="$(cat "$OC_STUB_TITLE_FILE")"
-          fi
-          printf '[{"id":"ses_mine","title":"%s","directory":"%s","created":%s,"updated":%s},{"id":"ses_other","title":"other job","directory":"%s","created":%s,"updated":%s}]\n' \
-            "$title" "$PWD" "$now" "$now" "$PWD" "$now" "$((now + 1000))"
-        fi
-        exit 0 ;;
-  debug)
-        [ "${2:-}" = "config" ] && printf '{"model": "%s"}\n' "${OC_STUB_CFG_MODEL:-}"
-        exit 0 ;;
-  *)
-        echo "stub-opencode: $*"
-        exit 0 ;;
-esac
-STUB
-chmod +x "$BIN/opencode"
+cp -p "$HERE/fixtures/opencode" "$BIN/opencode"
 export PATH="$BIN:$PATH"
 export OC_STUB_TITLE_FILE="$WORK/stub-title.txt"
 export OC_STUB_STARTED_FILE="$WORK/stub-opencode.started"

@@ -1,0 +1,38 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "agent-outsource"
+description = "Run and collect detached jobs across coding agent backends."
+readme = "README.md"
+requires-python = ">=3.8"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
+dynamic = ["version"]
+
+[project.urls]
+Repository = "https://github.com/flin2/agent-outsource"
+Changelog = "https://github.com/flin2/agent-outsource/blob/main/plugins/outsource/CHANGELOG.md"
+
+[project.scripts]
+outsource = "agent_outsource:main"
+
+[tool.hatch.version]
+path = "plugins/outsource/scripts/outsource/__init__.py"
+
+[tool.hatch.build]
+exclude = ["**/__pycache__", "*.py[cod]"]
+
+[tool.hatch.build.targets.wheel]
+only-include = ["src/agent_outsource", "plugins/outsource/scripts"]
+sources = { "src" = "", "plugins/outsource/scripts" = "agent_outsource/scripts" }
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "/pyproject.toml",
+    "/README.md",
+    "/LICENSE",
+    "/src/agent_outsource",
+    "/plugins/outsource/scripts",
+]

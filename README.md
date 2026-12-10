@@ -2,7 +2,7 @@
 
 agent-outsource lets a Claude Code, Codex, Antigravity CLI, or OpenCode session hand a bounded task, such as a review, a diagnosis, or a small fix, to another coding agent and collect the answer later. The hosts call the same job manager, and each job runs on one of four backends.
 
-The project was formerly agent-relay. See [Upgrading from agent-relay](plugins/outsource/CHANGELOG.md#upgrading-from-agent-relay).
+The project was formerly agent-relay. See [Upgrading from agent-relay](https://github.com/flin2/agent-outsource/blob/main/plugins/outsource/CHANGELOG.md#upgrading-from-agent-relay).
 
 - Jobs run detached, so they outlive the command that launched them.
 - Jobs can be listed, collected, and cancelled, and a finished job can be continued in the session it recorded.
@@ -20,11 +20,17 @@ Every new job names its backend; nothing is chosen for you.
 | Antigravity CLI | `antigravity` | `sub` by default; `api` requires `GEMINI_API_KEY` | Plan mode with a file-write deny rule, an allow list of read-only Git commands, and a job-private temp directory. |
 
 - `--write` allows edits for that job only. A resumed job returns to read-only unless `--write` is given again.
-- Only Codex enforces read-only with a sandbox. The other three rely on the backend's own permission rules, and [SECURITY.md](SECURITY.md) lists what those rules do not cover.
+- Only Codex enforces read-only with a sandbox. The other three rely on the backend's own permission rules, and [SECURITY.md](https://github.com/flin2/agent-outsource/blob/main/SECURITY.md) lists what those rules do not cover.
+
+## Install the command-line tool
+
+Run `uv tool install agent-outsource` or `pipx install agent-outsource` to install the `outsource` command. Run `outsource --help` to see its options. For the host plugins, use the marketplace or installation steps for your host below.
+
+Like the host plugins, the `outsource` command needs `python3` 3.8 or later on `PATH` because the OpenCode wrappers and printed collection commands call it. When help shows the bundled script name `outsource-job.py`, type `outsource` in its place.
 
 ## Quick start
 
-Install the plugin for your host. For completion notices and manual collection, see the [host table](plugins/outsource/README.md#hosts).
+Install the plugin for your host. For completion notices and manual collection, see the [host table](https://github.com/flin2/agent-outsource/blob/main/plugins/outsource/README.md#hosts).
 
 ```sh
 # Claude Code
@@ -83,13 +89,13 @@ python3 plugins/outsource/scripts/outsource-job.py result <job-id>
 
 - Job state is kept in `$XDG_STATE_HOME/agent-outsource`, or `$HOME/.local/state/agent-outsource` when that variable is unset. Set `OUTSOURCE_JOB_STATE_DIR` or pass the global `--state-dir PATH` to use another absolute path.
 - Keep the state directory on local disk, outside cloud-synced folders and shared network storage.
-- Notifying the launching session when a job ends is best effort and works differently on each host; see [Notifications](plugins/outsource/README.md#notifications). The commands printed at launch are the fallback.
+- Notifying the launching session when a job ends is best effort and works differently on each host; see [Notifications](https://github.com/flin2/agent-outsource/blob/main/plugins/outsource/README.md#notifications). The commands printed at launch are the fallback.
 
 ## Documentation
 
-- [Plugin guide](plugins/outsource/README.md): options and examples for each backend, exit codes, state and collection, notifications, what live runs have verified, and the full list of limitations.
-- [SECURITY.md](SECURITY.md): how each backend applies read-only mode, which credentials the Claude and Antigravity routes use, cancellation, and local state.
-- [Changelog](plugins/outsource/CHANGELOG.md).
+- [Plugin guide](https://github.com/flin2/agent-outsource/blob/main/plugins/outsource/README.md): options and examples for each backend, exit codes, state and collection, notifications, what live runs have verified, and the full list of limitations.
+- [SECURITY.md](https://github.com/flin2/agent-outsource/blob/main/SECURITY.md): how each backend applies read-only mode, which credentials the Claude and Antigravity routes use, cancellation, and local state.
+- [Changelog](https://github.com/flin2/agent-outsource/blob/main/plugins/outsource/CHANGELOG.md).
 
 ## Validation
 
@@ -110,11 +116,11 @@ python3 tests/validate-package.py
 ```
 
 - CI runs these on Linux and macOS, each with Python 3.8 and 3.12 installed through uv. It also checks Bash syntax and runs ShellCheck on Linux.
-- Live checks call the real backends and are billable. Preview their commands with `bash tests/live/live-check.sh --dry-run --backend codex`; to run them, set `OUTSOURCE_LIVE_CHECKS=1` and select a backend. The cases they have verified are in the guide's [Verification](plugins/outsource/README.md#verification) section.
+- Live checks call the real backends and are billable. Preview their commands with `bash tests/live/live-check.sh --dry-run --backend codex`; to run them, set `OUTSOURCE_LIVE_CHECKS=1` and select a backend. The cases they have verified are in the guide's [Verification](https://github.com/flin2/agent-outsource/blob/main/plugins/outsource/README.md#verification) section.
 
 ## Known limitations
 
-The main ones are below; the plugin guide has the [full list](plugins/outsource/README.md#known-limitations).
+The main ones are below; the plugin guide has the [full list](https://github.com/flin2/agent-outsource/blob/main/plugins/outsource/README.md#known-limitations).
 
 - Read-only mode for OpenCode, Claude, and Antigravity is applied by the backend application, not by an OS sandbox.
 - The Claude `api` route, the Antigravity `api` route, and several other Antigravity paths have not been verified by live runs.
@@ -124,4 +130,4 @@ The main ones are below; the plugin guide has the [full list](plugins/outsource/
 
 ## License
 
-GPL-3.0-or-later; see [LICENSE](plugins/outsource/LICENSE). The public package is maintained independently from the source package it was adapted from.
+GPL-3.0-or-later; see [LICENSE](https://github.com/flin2/agent-outsource/blob/main/plugins/outsource/LICENSE). The public package is maintained independently from the source package it was adapted from.

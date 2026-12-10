@@ -1,6 +1,6 @@
 {
   "name": "outsource",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Delegate bounded tasks from Codex through OpenCode, Codex CLI, Claude Code CLI, or Antigravity CLI execution backends, using the shared durable job manager.",
   "author": {
     "name": "Feng Lin"

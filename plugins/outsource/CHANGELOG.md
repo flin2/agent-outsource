@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.1 — 2026-12-10
+
+- Distribute `agent-outsource` on PyPI with the standalone `outsource` command.
+
 ## 0.6.0 — 2026-12-10
 
 - Rename the project to `agent-outsource` and the plugin to `outsource`. The run command is now `/outsource:run` in Claude Code, `$outsource:outsource-run` in Codex, `outsource-run` in Antigravity, and `/outsource-run` in OpenCode. The Python package is now `outsource` and the entry script is `outsource-job.py`. The renamed environment variables use `OUTSOURCE_*` and `OC_OUTSOURCE_*`. The default state and configuration directories use `agent-outsource`, and the OpenCode install record is `agent-outsource-install.json`.
